@@ -4,7 +4,7 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 
 ## Features
 
-- **Telemetry & Optical DOM:** Track SONiC switch health, historical sample ranges, and optical transceiver metrics backed by SQLite caching.
+- **Telemetry & Optical DOM:** Track SONiC switch health, historical sample ranges, and optical transceiver metrics with alerting for optics.
 - **Snapshots & Diffs:** Capture point-in-time switch state snapshots and compare two snapshots to inspect changes.
 - **Logging & Log Tail:** View and tail application and switch logs directly from the dashboard.
 - **Switch Config & Global Settings:** Switch active switch configurations and manage global settings such as polling frequency, automatic config pull, and retention.
