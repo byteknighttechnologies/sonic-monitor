@@ -15,23 +15,11 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 ### Dashboard & Telemetry
 ![Dashboard & Telemetry](docs/main-screen.png)
 
-### Sign-In Modal
-![Sign-In Modal](docs/login.png)
-
 ### Snapshots & Diffs
 ![Snapshots & Diffs](docs/snapshots.png)
 
 ### Log Tail
 ![Log Tail](docs/logview.png)
-
-### Switch Config
-![Switch Config](docs/switch-config.png)
-
-### Global Switch Settings
-![Global Switch Settings](docs/global-switch-settings.png)
-
-### User Management
-![User Management](docs/user-management.png)
 
 ## Default Credentials & Environment Variables
 
