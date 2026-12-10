@@ -6,6 +6,10 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 - **Switch Config:** Switch active switch configurations directly from the dashboard.
 - **Role-Based Access Control (RBAC):** Supports `admin` and `readonly` roles with backend permission checks and UI restrictions on write/management actions (`Snapshots & Diffs`, `Switch Config`, and user management).
 - **User Management:** Admins can create accounts, reset passwords, and delete users from the dashboard modal.
+## Default Credentials & Authentication
+- Initial accounts and secrets are configured via environment variables in `.env` (see `.env.example`), including `admin` and `readonly` role credentials and `SONIC_AUTH_SECRET` for HMAC-signed `HttpOnly` session cookies.
+- Check `.env.example` (or your `.env` file) for the initial `admin` and `readonly` usernames/passwords set on first startup.
+- Change any default or example passwords immediately after logging in, and generate a strong random `SONIC_AUTH_SECRET` before exposing the dashboard on a network.
 ## Stack
 - **Backend:** FastAPI, SQLite
 - **Authentication:** `scrypt` password hashing with HMAC-signed `HttpOnly` cookies
