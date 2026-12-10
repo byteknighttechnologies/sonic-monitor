@@ -5,8 +5,9 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 ## Features
 
 - **Telemetry & Optical DOM:** Track SONiC switch health, historical sample ranges, and optical transceiver metrics backed by SQLite caching.
-- **Snapshots & Diffs:** Capture and compare switch state snapshots over time.
-- **Switch Config:** Switch active switch configurations directly from the dashboard.
+- **Snapshots & Diffs:** Capture point-in-time switch state snapshots and compare two snapshots to inspect changes.
+- **Logging & Log Tail:** View and tail application and switch logs directly from the dashboard.
+- **Switch Config & Global Settings:** Switch active switch configurations and manage global settings such as polling frequency, automatic config pull, and retention.
 - **Role-Based Access Control (RBAC):** Supports `admin` and `readonly` roles with backend permission checks and UI restrictions on write/management actions (`Snapshots & Diffs`, `Switch Config`, and user management).
 - **User Management:** Admins can create accounts, reset passwords, and delete users from the dashboard modal.
 
