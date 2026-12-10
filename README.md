@@ -12,54 +12,15 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 
 ## Screenshots
 
-<details>
-<summary>Dashboard &amp; Telemetry</summary>
-
-![SONiC Monitor Dashboard](docs/main-screen.png)
-
-</details>
-
-<details>
-<summary>Sign-In Modal</summary>
-
-![Login Screen](docs/login.png)
-
-</details>
-
-<details>
-<summary>Snapshots &amp; Diffs</summary>
-
-![Snapshots & Diffs](docs/snapshots.png)
-
-</details>
-
-<details>
-<summary>Log Tail</summary>
-
-![Log Tail](docs/logview.png)
-
-</details>
-
-<details>
-<summary>Switch Config</summary>
-
-![Switch Config](docs/switch-config.png)
-
-</details>
-
-<details>
-<summary>Global Switch Settings</summary>
-
-![Global Switch Settings](docs/global-switch-settings.png)
-
-</details>
-
-<details>
-<summary>User Management</summary>
-
-![User Management](docs/user-management.png)
-
-</details>
+| Dashboard & Telemetry | Sign-In Modal |
+| :---: | :---: |
+| ![Dashboard & Telemetry](docs/main-screen.png) | ![Sign-In Modal](docs/login.png) |
+| **Snapshots & Diffs** | **Log Tail** |
+| ![Snapshots & Diffs](docs/snapshots.png) | ![Log Tail](docs/logview.png) |
+| **Switch Config** | **Global Switch Settings** |
+| ![Switch Config](docs/switch-config.png) | ![Global Switch Settings](docs/global-switch-settings.png) |
+| **User Management** | |
+| ![User Management](docs/user-management.png) | |
 
 ## Default Credentials & Environment Variables
 
