@@ -1,0 +1,13 @@
+services:
+  sonic-monitor:
+    build: .
+    container_name: sonic-monitor
+    restart: unless-stopped
+    ports:
+      - "7374:8080"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+      - ~/.ssh/id_ed25519:/run/secrets/ssh_key:ro
+      - ~/.ssh/known_hosts:/root/.ssh/known_hosts:ro
