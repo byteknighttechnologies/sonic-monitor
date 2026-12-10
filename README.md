@@ -12,24 +12,54 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="docs/main-screen.png" alt="Dashboard and Telemetry" /><br /><sub><b>Dashboard &amp; Telemetry</b></sub></td>
-    <td width="50%" align="center"><img src="docs/login.png" alt="Sign-In Modal" /><br /><sub><b>Sign-In Modal</b></sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><img src="docs/snapshots.png" alt="Snapshots and Diffs" /><br /><sub><b>Snapshots &amp; Diffs</b></sub></td>
-    <td width="50%" align="center"><img src="docs/logview.png" alt="Log Tail" /><br /><sub><b>Log Tail</b></sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><img src="docs/switch-config.png" alt="Switch Config" /><br /><sub><b>Switch Config</b></sub></td>
-    <td width="50%" align="center"><img src="docs/global-switch-settings.png" alt="Global Switch Settings" /><br /><sub><b>Global Switch Settings</b></sub></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><img src="docs/user-management.png" alt="User Management" /><br /><sub><b>User Management</b></sub></td>
-    <td width="50%"></td>
-  </tr>
-</table>
+<details>
+<summary>Dashboard &amp; Telemetry</summary>
+
+![SONiC Monitor Dashboard](docs/main-screen.png)
+
+</details>
+
+<details>
+<summary>Sign-In Modal</summary>
+
+![Login Screen](docs/login.png)
+
+</details>
+
+<details>
+<summary>Snapshots &amp; Diffs</summary>
+
+![Snapshots & Diffs](docs/snapshots.png)
+
+</details>
+
+<details>
+<summary>Log Tail</summary>
+
+![Log Tail](docs/logview.png)
+
+</details>
+
+<details>
+<summary>Switch Config</summary>
+
+![Switch Config](docs/switch-config.png)
+
+</details>
+
+<details>
+<summary>Global Switch Settings</summary>
+
+![Global Switch Settings](docs/global-switch-settings.png)
+
+</details>
+
+<details>
+<summary>User Management</summary>
+
+![User Management](docs/user-management.png)
+
+</details>
 
 ## Default Credentials & Environment Variables
 
