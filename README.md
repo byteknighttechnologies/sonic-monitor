@@ -4,19 +4,26 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 - **Telemetry & Optical DOM:** Track SONiC switch health, historical sample ranges, and optical transceiver metrics backed by SQLite caching.
 - **Snapshots & Diffs:** Capture and compare switch state snapshots over time.
 - **Switch Config:** Switch active switch configurations directly from the dashboard.
-- **Role-Based Access Control (RBAC):** Supports `admin` and `readonly` roles with backend enforcement and read-only UI restrictions on write/management controls.
-- **User Management:** Admins can create users, reset passwords, and delete accounts from the dashboard.
+- **Role-Based Access Control (RBAC):** Supports `admin` and `readonly` roles with backend permission checks and UI restrictions on write/management actions (`Snapshots & Diffs`, `Switch Config`, and user management).
+- **User Management:** Admins can create accounts, reset passwords, and delete users from the dashboard modal.
 ## Stack
 - **Backend:** FastAPI, SQLite
-- **Auth:** `scrypt` password hashing with HMAC-signed `HttpOnly` cookies
+- **Authentication:** `scrypt` password hashing with HMAC-signed `HttpOnly` cookies
 - **Frontend:** HTML, CSS, JavaScript (`app/static/index.html`)
-- **Runtime:** Docker & Docker Compose
+- **Deployment:** Docker & Docker Compose
+## Project Structure
+- `app/__init__.py` — Python package marker
+- `app/main.py` — FastAPI application, telemetry/snapshot/config routes, SQLite store, and RBAC auth
+- `app/static/index.html` — Single-page dashboard UI, graphs, user modal, and role permission handling
+- `data/` — Local SQLite database storage (`state.db`, ignored by Git)
+- `docker-compose.yml` — Service and port configuration (`7374`)
+- `Dockerfile` — Container build definition
+- `requirements.txt` — Python dependencies
+- `.env.example` — Template for environment variables and credentials
+- `.gitignore` — Excludes secrets, SQLite files, backups, and build/cache artifacts
 ## Setup
-1. Create your local environment file from the example template: `cp .env.example .env`
+1. Copy the example environment file and configure your secrets and credentials: `cp .env.example .env`
 2. Build and start the container: `docker compose up -d --build`
 3. Open `http://localhost:7374` and sign in.
-## Repository Layout
-- `app/` — FastAPI app (`main.py`) and dashboard UI (`static/index.html`)
-- `data/` — SQLite database directory
-- `docker-compose.yml`, `Dockerfile`, `requirements.txt` — Container setup and dependencies
-- `.env.example`, `.gitignore` — Environment template and ignored paths
+## Notes
+- Keep `.env` and `data/*.db` out of version control; configure strong secrets before exposing the dashboard on a network.
