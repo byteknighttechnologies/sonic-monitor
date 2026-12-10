@@ -10,6 +10,16 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 - **Role-Based Access Control (RBAC):** Supports `admin` and `readonly` roles with backend permission checks and UI restrictions on write/management actions (`Snapshots & Diffs`, `Switch Config`, and user management).
 - **User Management:** Admins can create accounts, reset passwords, and delete users from the dashboard modal.
 
+## Screenshots
+
+- **Dashboard & Telemetry:** ![SONiC Monitor Dashboard](docs/main-screen.png)
+- **Sign-In Modal:** ![Login Screen](docs/login.png)
+- **Snapshots & Diffs:** ![Snapshots & Diffs](docs/snapshots.png)
+- **Log Tail:** ![Log Tail](docs/logview.png)
+- **Switch Config:** ![Switch Config](docs/switch-config.png)
+- **Global Switch Settings:** ![Global Switch Settings](docs/global-switch-settings.png)
+- **User Management:** ![User Management](docs/user-management.png)
+
 ## Default Credentials & Environment Variables
 
 - **Default Admin:** `admin` / `admin123` (`SONIC_ADMIN_USER`, `SONIC_ADMIN_PASS`)
@@ -27,6 +37,7 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
     │   └── static/
     │       └── index.html       # Dashboard UI, telemetry graphs, user modal & role controls
     ├── data/                    # SQLite database storage (state.db, ignored in Git)
+    ├── docs/                    # Dashboard and feature screenshots
     ├── Dockerfile               # Application container definition
     ├── docker-compose.yml       # Service and port configuration (7374)
     ├── requirements.txt         # Python dependencies
