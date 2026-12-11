@@ -257,18 +257,67 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     pre.diff-box {
-      max-height: 540px;
+      max-height: 180px;
       font-size: 13px;
       line-height: 1.45;
       padding: 12px;
     }
     pre.diff-box.expanded {
-      max-height: 85vh;
+      max-height: none;
     }
     svg { width: 100%; height: 185px; display: block; }
+    .cmp-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    @media (max-width: 900px) {
+      .cmp-grid { grid-template-columns: 1fr; }
+    }
+    .cmp-pane {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: auto;
+      max-height: 65vh;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      background: var(--card-bg, transparent);
+    }
+    .cmp-line {
+      display: flex;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      padding: 1px 8px;
+      min-height: 1.45em;
+    }
+    .cmp-ln {
+      user-select: none;
+      opacity: 0.55;
+      min-width: 3.5ch;
+      margin-right: 10px;
+      text-align: right;
+    }
+    .cmp-same { opacity: 0.85; }
+    .cmp-add { background: rgba(34, 197, 94, 0.20); }
+    .cmp-del { background: rgba(239, 68, 68, 0.22); }
+    .cmp-mod { background: rgba(234, 179, 8, 0.22); }
+    .cmp-empty { background: rgba(148, 163, 184, 0.08); opacity: 0.5; }
     .hidden { display: none; }
     .err { color: var(--err); font-size: 12px; margin-top: 4px; }
-    .status-note { font-size: 12px; color: var(--muted); margin-top: 8px; }</style>
+    .status-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    #snap-json-out {
+      height: 460px;
+      max-height: 460px;
+      overflow: auto;
+      margin-top: 8px;
+    }
+    #snap-json-out.expanded {
+      height: 72vh;
+      max-height: 72vh;
+    }
+</style>
 </head>
 <body>
 <!-- === AUTH UI START === -->
@@ -519,13 +568,42 @@
             <h2 style="margin:0;">Config Snapshots &amp; Diffs </h2>
             <div>
               <button id="expand-diffs-btn" type="button" class="secondary" onclick="toggleExpandDiffs()">Expand Diffs</button>
-              <button id="toggle-diffs-btn" type="button" class="secondary" onclick="toggleDiffsVisibility()">Close Diffs</button></div></div>
+              <button id="toggle-diffs-btn" type="button" class="secondary" onclick="toggleDiffsVisibility()">Show Diffs</button>
+              <button id="compare-diffs-btn" type="button" class="secondary" onclick="openSnapshotCompare()">Compare Diff</button></div></div>
           <div id="snap-list">Click a switch and run Snapshot + Diff.</div>
           <div id="snap-json-panel" class="hidden" style="margin-top:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <strong id="snap-json-title">Full Snapshot JSON</strong>
-              <button type="button" class="secondary" onclick="closeSnapshotJson()">Close JSON</button></div>
-            <pre id="snap-json-out" class="diff-box"></pre></div></div></div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span id="snap-json-meta" class="status-note" style="margin:0;"></span>
+                <button type="button" class="secondary" onclick="copySnapshotJson()">Copy Config</button>
+                <button type="button" class="secondary" onclick="closeSnapshotJson()">Close Config</button>
+              </div>
+            </div>
+            <pre id="snap-json-out" class="diff-box"></pre></div>
+          <div id="snap-compare-panel" class="hidden" style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <strong>Side-by-Side Full Config Comparison</strong>
+              <button type="button" class="secondary" onclick="closeSnapshotCompare()">Close Compare</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+              <label for="cmp-left-select" style="margin:0;">Left:</label>
+              <select id="cmp-left-select" style="width:auto;min-width:220px;margin:0;" onchange="runSideBySideCompare()"></select>
+              <label for="cmp-right-select" style="margin:0;">Right:</label>
+              <select id="cmp-right-select" style="width:auto;min-width:220px;margin:0;" onchange="runSideBySideCompare()"></select>
+              <span id="cmp-summary" class="status-note" style="margin:0;"></span>
+            </div>
+            <div class="cmp-grid">
+              <div>
+                <div id="cmp-left-title" class="status-note" style="margin-top:0;"></div>
+                <div id="cmp-left-pane" class="cmp-pane"></div>
+              </div>
+              <div>
+                <div id="cmp-right-title" class="status-note" style="margin-top:0;"></div>
+                <div id="cmp-right-pane" class="cmp-pane"></div>
+              </div>
+            </div>
+          </div></div></div>
 
       <div id="tab-panel-logs" class="hidden">
         <div class="card">
@@ -622,12 +700,30 @@
         </div>
       </div></div></div>
 <script>
+function formatFriendlyUtc(val) {
+  if (!val) return "";
+  let d;
+  if (typeof val === "number") {
+    d = new Date(val < 1e12 ? val * 1000 : val);
+  } else {
+    const s = String(val).trim();
+    const norm = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$/.test(s)
+      ? s.replace(/T(\d{2})-(\d{2})-(\d{2})Z$/, "T$1:$2:$3Z")
+      : s;
+    d = new Date(norm);
+  }
+  if (Number.isNaN(d.getTime())) return String(val);
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
+}
+
+
 let selectedSwitch = null;
 let activeTab = "health";
 let refreshTimerId = null;
 let refreshInFlight = false;
 let diffsExpanded = false;
-let diffsClosed = false;
+let diffsClosed = true;
 let currentSettings = {
   polling_enabled: true,
   poll_interval_sec: 60,
@@ -694,7 +790,7 @@ function closeLogView() {
 
 function toggleDiffsVisibility() {
   diffsClosed = !diffsClosed;
-  document.querySelectorAll("#snap-list pre.diff-box").forEach(el => {
+  document.querySelectorAll("#snap-list pre.diff-box, #snap-json-out").forEach(el => {
     el.classList.toggle("hidden", diffsClosed);
   });
   const btn = document.getElementById("toggle-diffs-btn");
@@ -703,9 +799,17 @@ function toggleDiffsVisibility() {
 
 function toggleExpandDiffs() {
   diffsExpanded = !diffsExpanded;
-  document.querySelectorAll("pre.diff-box").forEach(el => {
+  if (diffsExpanded && diffsClosed) {
+    diffsClosed = false;
+    const visBtn = document.getElementById("toggle-diffs-btn");
+    if (visBtn) visBtn.textContent = "Close Diffs";
+  }
+  document.querySelectorAll("#snap-list pre.diff-box").forEach(el => {
+    el.classList.toggle("hidden", diffsClosed);
     el.classList.toggle("expanded", diffsExpanded);
   });
+  const logOut = document.getElementById("log-out");
+  if (logOut) logOut.classList.toggle("expanded", diffsExpanded);
   const diffBtn = document.getElementById("expand-diffs-btn");
   if (diffBtn) diffBtn.textContent = diffsExpanded ? "Compact Diffs" : "Expand Diffs";
   const logBtn = document.getElementById("expand-logs-btn");
@@ -1014,7 +1118,7 @@ if (savedOpticsInit[id] && savedOpticsInit[id].interfaces) {
   opticsBySwitch[id] = savedOpticsInit[id].interfaces;
   opticsStatusBySwitch[id] = {
     isError: false,
-    message: `Cached (${savedOpticsInit[id].savedAt || "last session"}) — click Refresh Optics for live data`,
+    message: `Cached (${formatFriendlyUtc(savedOpticsInit[id].savedAt) || "last session"}) — click Refresh Optics for live data`,
   };
 }
 });
@@ -1031,7 +1135,7 @@ if (!window._opticsDbFetchInFlight[swId]) {
         opticsBySwitch[swId] = d.interfaces;
         opticsStatusBySwitch[swId] = {
           isError: false,
-          message: `DB cached (${d.updated_at || "last scan"}) — click Refresh Optics for live data`,
+          message: `DB cached (${formatFriendlyUtc(d.updated_at) || "last scan"}) — click Refresh Optics for live data`,
         };
         if (typeof saveOpticsToCache === "function") {
           saveOpticsToCache(swId, d.interfaces, d.command || "");
@@ -1205,9 +1309,10 @@ async function loadSamples() {
 async function loadSnapshots() {
   if (!selectedSwitch) return;
   const snaps = await api(`/api/switches/${selectedSwitch}/snapshots`);
+  currentSwitchSnapshots = Array.isArray(snaps) ? snaps : [];
   document.getElementById("snap-list").innerHTML = snaps.map(s => `
     <div style="border-bottom:1px solid var(--border);padding:10px 0;">
-      <strong>${s.captured_at}</strong> — <code>${s.sha256_hash.slice(0, 12)}</code> — ${s.changed_from_prev ? "CHANGED" : "BASELINE/UNCHANGED"}
+      <strong>${escapeHtml(formatSnapshotName(s))}</strong> — <code>${s.sha256_hash.slice(0, 12)}</code> — ${s.changed_from_prev ? "CHANGED" : "BASELINE/UNCHANGED"}
       <button type="button" class="secondary" style="margin-left:8px;" onclick="viewSnapshotJson(${s.id})">View Config</button>
       ${s.diff ? `<pre class="diff-box ${diffsExpanded ? "expanded" : ""} ${diffsClosed ? "hidden" : ""}">${JSON.stringify(s.diff, null, 2)}</pre>` : ""}</div>
   `).join("") || "<p>No snapshots yet.</p>";
@@ -1216,19 +1321,265 @@ async function loadSnapshots() {
 async function viewSnapshotJson(snapshotId) {
   try {
     const data = await api(`/api/snapshots/${snapshotId}`);
-    document.getElementById("snap-json-title").textContent = `Snapshot #${data.id} (${data.captured_at})`;
+    const meta = currentSwitchSnapshots.find(x => String(x.id) === String(data.id));
+    document.getElementById("snap-json-title").textContent = meta
+      ? formatSnapshotName(meta)
+      : `Config Snapshot (${formatSnapshotTime(data.captured_at)})`;
     const outEl = document.getElementById("snap-json-out");
     outEl.textContent = data.content;
+    outEl.classList.remove("hidden");
     outEl.classList.toggle("expanded", diffsExpanded);
+    const metaEl = document.getElementById("snap-json-meta");
+    if (metaEl) {
+      const linesCount = String(data.content || "").split("\n").length;
+      const kb = (new Blob([String(data.content || "")]).size / 1024).toFixed(1);
+      metaEl.textContent = `${linesCount} lines · ${kb} KB`;
+    }
     document.getElementById("snap-json-panel").classList.remove("hidden");
   } catch (e) {
     alert(e.message);
   }
 }
 
+async function copySnapshotJson() {
+  const outEl = document.getElementById("snap-json-out");
+  const txt = outEl ? outEl.textContent : "";
+  if (!txt) return;
+
+  let copied = false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(txt);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+
+  if (!copied) {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    document.body.removeChild(ta);
+  }
+
+  const metaEl = document.getElementById("snap-json-meta");
+  if (copied && metaEl) {
+    const prev = metaEl.textContent;
+    metaEl.textContent = "Copied to clipboard";
+    setTimeout(() => {
+      if (metaEl.textContent === "Copied to clipboard") metaEl.textContent = prev;
+    }, 1500);
+  }
+}
+
 function closeSnapshotJson() {
   document.getElementById("snap-json-panel").classList.add("hidden");
   document.getElementById("snap-json-out").textContent = "";
+}
+
+let currentSwitchSnapshots = [];
+
+function formatSnapshotTime(ts) {
+  if (!ts) return "";
+  // Convert YYYY-MM-DDTHH-MM-SSZ -> YYYY-MM-DDTHH:MM:SSZ
+  const normalized = String(ts).replace(
+    /^(\d{4}-\d{2}-\d{2}T)(\d{2})-(\d{2})-(\d{2})(Z|[+-]\d{2}:?\d{2})?$/,
+    (_, d, h, m, s, tz) => `${d}${h}:${m}:${s}${tz || "Z"}`
+  );
+  const dt = new Date(normalized);
+  if (Number.isNaN(dt.getTime())) {
+    return String(ts).replace("T", " ").replace(/Z$/, " UTC");
+  }
+  const pad = n => String(n).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())} ${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())} UTC`;
+}
+
+function formatSnapshotName(snap) {
+  const prettyTime = formatSnapshotTime(snap.captured_at);
+  const kind = snap.changed_from_prev ? "Config Change" : "Baseline Config";
+  return `${kind} (${prettyTime})`;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function alignLinesSideBySide(aLines, bLines) {
+  const m = aLines.length;
+  const n = bLines.length;
+  if (m * n > 2500000) {
+    const maxLen = Math.max(m, n);
+    const leftRows = [];
+    const rightRows = [];
+    for (let i = 0; i < maxLen; i++) {
+      const aVal = i < m ? aLines[i] : null;
+      const bVal = i < n ? bLines[i] : null;
+      if (aVal !== null && bVal !== null) {
+        const cls = aVal === bVal ? "cmp-same" : "cmp-mod";
+        leftRows.push({ ln: i + 1, text: aVal, cls });
+        rightRows.push({ ln: i + 1, text: bVal, cls });
+      } else if (aVal !== null) {
+        leftRows.push({ ln: i + 1, text: aVal, cls: "cmp-del" });
+        rightRows.push({ ln: "", text: "", cls: "cmp-empty" });
+      } else {
+        leftRows.push({ ln: "", text: "", cls: "cmp-empty" });
+        rightRows.push({ ln: i + 1, text: bVal, cls: "cmp-add" });
+      }
+    }
+    return { leftRows, rightRows, changedCount: maxLen };
+  }
+
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (aLines[i] === bLines[j]) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (aLines[i] === bLines[j]) {
+      ops.push({ type: "same", a: aLines[i], aLn: i + 1, b: bLines[j], bLn: j + 1 });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ type: "del", a: aLines[i], aLn: i + 1 });
+      i++;
+    } else {
+      ops.push({ type: "add", b: bLines[j], bLn: j + 1 });
+      j++;
+    }
+  }
+  while (i < m) {
+    ops.push({ type: "del", a: aLines[i], aLn: i + 1 });
+    i++;
+  }
+  while (j < n) {
+    ops.push({ type: "add", b: bLines[j], bLn: j + 1 });
+    j++;
+  }
+
+  const leftRows = [];
+  const rightRows = [];
+  let changedCount = 0;
+  let idx = 0;
+  while (idx < ops.length) {
+    if (ops[idx].type === "same") {
+      leftRows.push({ ln: ops[idx].aLn, text: ops[idx].a, cls: "cmp-same" });
+      rightRows.push({ ln: ops[idx].bLn, text: ops[idx].b, cls: "cmp-same" });
+      idx++;
+    } else {
+      const dels = [];
+      const adds = [];
+      while (idx < ops.length && (ops[idx].type === "del" || ops[idx].type === "add")) {
+        if (ops[idx].type === "del") dels.push(ops[idx]);
+        else adds.push(ops[idx]);
+        idx++;
+      }
+      const pairCount = Math.max(dels.length, adds.length);
+      changedCount += pairCount;
+      for (let k = 0; k < pairCount; k++) {
+        const d = dels[k];
+        const a = adds[k];
+        if (d && a) {
+          leftRows.push({ ln: d.aLn, text: d.a, cls: "cmp-mod" });
+          rightRows.push({ ln: a.bLn, text: a.b, cls: "cmp-mod" });
+        } else if (d) {
+          leftRows.push({ ln: d.aLn, text: d.a, cls: "cmp-del" });
+          rightRows.push({ ln: "", text: "", cls: "cmp-empty" });
+        } else {
+          leftRows.push({ ln: "", text: "", cls: "cmp-empty" });
+          rightRows.push({ ln: a.bLn, text: a.b, cls: "cmp-add" });
+        }
+      }
+    }
+  }
+  return { leftRows, rightRows, changedCount };
+}
+
+function renderComparePane(rows) {
+  return rows.map(r =>
+    `<div class="cmp-line ${r.cls}"><span class="cmp-ln">${r.ln}</span><span>${escapeHtml(r.text)}</span></div>`
+  ).join("");
+}
+
+async function openSnapshotCompare() {
+  if (!currentSwitchSnapshots || currentSwitchSnapshots.length < 2) {
+    alert("At least two snapshots are needed for a side-by-side comparison.");
+    return;
+  }
+  const leftSel = document.getElementById("cmp-left-select");
+  const rightSel = document.getElementById("cmp-right-select");
+  const optionsHtml = currentSwitchSnapshots.map(s =>
+    `<option value="${s.id}">${escapeHtml(formatSnapshotName(s))} · ${escapeHtml(s.sha256_hash.slice(0, 8))}</option>`
+  ).join("");
+  leftSel.innerHTML = optionsHtml;
+  rightSel.innerHTML = optionsHtml;
+
+  rightSel.value = String(currentSwitchSnapshots[0].id);
+  leftSel.value = String(currentSwitchSnapshots[1].id);
+
+  document.getElementById("snap-compare-panel").classList.remove("hidden");
+  await runSideBySideCompare();
+}
+
+function closeSnapshotCompare() {
+  document.getElementById("snap-compare-panel").classList.add("hidden");
+}
+
+async function runSideBySideCompare() {
+  const leftId = document.getElementById("cmp-left-select").value;
+  const rightId = document.getElementById("cmp-right-select").value;
+  if (!leftId || !rightId) return;
+
+  const summaryEl = document.getElementById("cmp-summary");
+  summaryEl.textContent = "Loading full configs...";
+  try {
+    const [leftData, rightData] = await Promise.all([
+      api(`/api/snapshots/${leftId}`),
+      api(`/api/snapshots/${rightId}`),
+    ]);
+    const leftMeta = currentSwitchSnapshots.find(x => String(x.id) === String(leftData.id));
+    document.getElementById("cmp-left-title").textContent =
+      `${leftMeta ? formatSnapshotName(leftMeta) : formatSnapshotTime(leftData.captured_at)} (${leftData.sha256_hash.slice(0, 12)})`;
+    const rightMeta = currentSwitchSnapshots.find(x => String(x.id) === String(rightData.id));
+    document.getElementById("cmp-right-title").textContent =
+      `${rightMeta ? formatSnapshotName(rightMeta) : formatSnapshotTime(rightData.captured_at)} (${rightData.sha256_hash.slice(0, 12)})`;
+
+    const leftLines = String(leftData.content || "").split("\n");
+    const rightLines = String(rightData.content || "").split("\n");
+    const { leftRows, rightRows, changedCount } = alignLinesSideBySide(leftLines, rightLines);
+
+    document.getElementById("cmp-left-pane").innerHTML = renderComparePane(leftRows);
+    document.getElementById("cmp-right-pane").innerHTML = renderComparePane(rightRows);
+    summaryEl.textContent = changedCount === 0
+      ? "Identical full configs (0 changed lines)"
+      : `${changedCount} changed line(s) highlighted`;
+  } catch (e) {
+    summaryEl.textContent = "";
+    alert(e.message);
+  }
 }
 
 async function loadLogs() {

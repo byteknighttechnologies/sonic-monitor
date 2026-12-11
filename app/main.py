@@ -749,6 +749,19 @@ def run_config_snapshot(conn: sqlite3.Connection, sw: sqlite3.Row) -> dict[str, 
     return {"changed": prev is not None, "sha256": digest, "file_path": str(target_file), "diff": diff_obj}
 
 
+async def _run_auto_snapshot_for_switch(switch_id: str) -> None:
+    def _work() -> None:
+        with open_db() as snap_conn:
+            sw_row = snap_conn.execute(
+                "SELECT * FROM switches WHERE id = ? AND enabled = 1",
+                (switch_id,),
+            ).fetchone()
+            if sw_row:
+                run_config_snapshot(snap_conn, sw_row)
+
+    await asyncio.to_thread(_work)
+
+
 async def _background_loop() -> None:
     tick_sec = 5
     last_snmp_run = 0.0
@@ -778,9 +791,9 @@ async def _background_loop() -> None:
                     last_snap_run = now_mono
                     for sw in switches:
                         try:
-                            await asyncio.to_thread(run_config_snapshot, conn, sw)
-                        except Exception:
-                            pass
+                            await _run_auto_snapshot_for_switch(sw["id"])
+                        except Exception as exc:
+                            print(f"[auto-snapshot] failed for {sw['id']}: {exc}", flush=True)
         except Exception:
             pass
 
