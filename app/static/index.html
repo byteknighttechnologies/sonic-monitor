@@ -440,17 +440,14 @@
 <!-- === AUTH UI END === -->
 
   <div class="topbar">
-    <div class="topbar-left">
+    <div class="topbar-left" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <h1>SONiC-Monitor</h1>
-      <button type="button" class="secondary" style="margin-right:0;" onclick="openGlobalDrawer()">Global Settings</button>
+      <button type="button" class="secondary" style="margin-right:0;" onclick="openGlobalDrawer()">Global Settings</button> <button id="tab-btn-switch-config" type="button" class="secondary" onclick="switchTab('switch-config')">Add Switch</button>  
       <div id="global-summary-badges" class="sw-badges" style="margin-top:0;"></div></div>
     <div class="topbar-controls">
-      <select id="refresh-interval" aria-label="Auto-refresh interval" onchange="onRefreshIntervalChange()">
-        <option value="0">Auto-Refresh: Off</option>
-        <option value="10">Every 10s</option>
-        <option value="30">Every 30s</option></select>
-      <button id="refresh-toggle" type="button" class="secondary" onclick="toggleAutoRefresh()">Start Auto-Refresh</button>
-      <button id="theme-toggle" type="button" class="secondary" onclick="toggleTheme()">Light Mode</button></div></div>
+      
+      
+      <button id="theme-toggle" type="button" class="secondary" style="margin:0;height:32px;display:inline-flex;align-items:center;" onclick="toggleTheme()">Light Mode</button> </div></div>
 
 
   <div class="grid">
@@ -459,7 +456,6 @@
         <h2>Switches</h2>
         <div id="sw-list"></div></div></div>
     <div>
-      <div style="display:flex;justify-content:flex-end;margin-bottom:6px;"><button id="tab-btn-switch-config" type="button" class="tab-btn" onclick="switchTab('switch-config')">Add Switch</button></div>
       <div class="tab-bar" role="tablist" aria-label="Switch Workspace Views">
         <button id="tab-btn-health" type="button" role="tab" class="tab-btn active" onclick="switchTab('health')">Health &amp; Graphs</button>
         <button id="tab-btn-snapshots" type="button" role="tab" class="tab-btn" onclick="switchTab('snapshots')">Snapshots &amp; Diffs</button>
@@ -570,9 +566,14 @@
           #tab-panel-global-settings button[type="submit"] { margin-top: 4px; padding: 8px 14px; }
         </style>
         <div class="card" style="max-width:560px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+          <div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button style="margin-right:0;" type="button" class="secondary" onclick="closeGlobalDrawer()">Close</button></div>
+          <div class="drawer-section" style="margin-bottom:10px;"><h3 style="margin-top:0;">Auto-Refresh</h3><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><select id="refresh-interval" aria-label="Auto-refresh interval" onchange="onRefreshIntervalChange()">
+        <option value="0">Auto-Refresh: Off</option>
+        <option value="10">Every 10s</option>
+        <option value="30">Every 30s</option></select></div></div>
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:14px;">
                   <h2 id="global-drawer-title" style="margin:0;">Global Settings</h2>
-                  <button type="button" class="secondary" style="margin-right:0;" onclick="closeGlobalDrawer()">Close</button></div>
+                  </div>
                 <div class="status-note" style="margin-top:0;margin-bottom:12px;">
                   Polling, Auto Config Pull &amp; Retention (Max 14 Days) for all enabled switches.</div>
                 <form id="settings-form">
@@ -716,8 +717,6 @@ function startAutoRefresh(seconds) {
       refreshInFlight = false;
     }
   }, seconds * 1000);
-  const btn = document.getElementById("refresh-toggle");
-  if (btn) btn.textContent = `Auto-Refresh: ${seconds}s`;
 }
 
 function onRefreshIntervalChange() {
@@ -799,6 +798,7 @@ async function loadSettings() {
 }
 
 document.getElementById("settings-form").addEventListener("submit", async (e) => {
+    if (typeof onRefreshIntervalChange === "function") onRefreshIntervalChange();
   e.preventDefault();
   const payload = {
     polling_enabled: document.getElementById("polling_enabled").checked,
@@ -1078,7 +1078,11 @@ function renderRateOrDeltaChart(svgEl, seriesList, unitLabel, width = 440, heigh
   }
 
   const allVals = seriesList.flatMap(s => s.values.map(v => Math.max(0, Number(v || 0))));
-  const maxVal = Math.max(0.01, ...allVals);
+  const rawMaxVal = Math.max(0.01, ...allVals);
+  const useGbps = unitLabel === "Mbps" && rawMaxVal >= 1000;
+  const scaleFactor = useGbps ? 0.001 : 1;
+  const activeUnit = useGbps ? "Gbps" : unitLabel;
+  const maxVal = rawMaxVal * scaleFactor;
 
   const gridLines = [0, 0.5, 1].map(frac => {
     const y = padT + plotH * (1 - frac);
@@ -1092,14 +1096,14 @@ function renderRateOrDeltaChart(svgEl, seriesList, unitLabel, width = 440, heigh
   const seriesMarkup = seriesList.map(s => {
     const ptsArr = s.values.map((raw, idx) => {
       const x = padL + (idx / (n - 1)) * plotW;
-      const val = Math.max(0, Number(raw || 0));
+      const val = Math.max(0, Number(raw || 0)) * scaleFactor;
       const y = padT + plotH * (1 - val / maxVal);
       return { x, y, val, label: s.labels[idx] || "", name: s.name };
     });
     const polyPts = ptsArr.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
     const dots = ptsArr.map(p => `
       <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.5" fill="${s.color}">
-        <title>${p.name} (${p.label}): ${formatNum(p.val)} ${unitLabel}</title></circle>
+        <title>${p.name} (${p.label}): ${formatNum(p.val)} ${activeUnit}</title></circle>
     `).join("");
     return `<polyline fill="none" stroke="${s.color}" stroke-width="2" points="${polyPts}" />${dots}`;
   }).join("");
@@ -1269,21 +1273,18 @@ let sonicCurrentUser = null;
 
 function sonicMountHeaderControls() {
       if (document.getElementById("sonic-header-auth")) return;
+      const rightSlot = document.getElementById("topbar-auth-right");
       const h1 = document.querySelector("h1");
-      const target = h1 ? h1.parentElement : document.body;
+      const target = rightSlot || document.querySelector(".topbar-controls") || (h1 ? h1.parentElement : document.body);
       const wrap = document.createElement("span");
       wrap.id = "sonic-header-auth";
-      wrap.setAttribute("style", "display:inline-flex;align-items:center;gap:6px;margin:0 8px;flex-wrap:nowrap;flex-shrink:0;width:auto;max-width:none;");
+      wrap.setAttribute("style", "display:inline-flex;align-items:center;gap:6px;margin:0;flex-wrap:nowrap;flex-shrink:0;width:auto;max-width:none;line-height:1;");
       wrap.innerHTML = `
-        <span id="sonic-user-pill" class="sonic-role-pill" style="display:none;white-space:nowrap;width:auto;max-width:none;min-width:max-content;border-radius:6px;padding:5px 10px;background:#e2e8f0;color:#0f172a;font-size:12px;font-weight:600;line-height:1.2;flex-shrink:0;"></span>
-        <button id="sonic-users-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;" onclick="sonicOpenUsersModal()">Users</button>
-        <button id="sonic-logout-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;" onclick="sonicLogout()">Logout</button>
+        <span id="sonic-user-pill" class="sonic-role-pill" style="display:none;white-space:nowrap;width:auto;max-width:none;min-width:max-content;border-radius:6px;height:32px;box-sizing:border-box;align-items:center;padding:0 10px;background:#e2e8f0;color:#0f172a;font-size:12px;font-weight:600;line-height:1;flex-shrink:0;"></span>
+        <button id="sonic-users-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;margin:0;height:32px;align-items:center;" onclick="sonicOpenUsersModal()">Users</button>
+        <button id="sonic-logout-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;margin:0;height:32px;align-items:center;" onclick="sonicLogout()">Logout</button>
       `;
-      if (h1 && h1.nextSibling) {
-        h1.parentNode.insertBefore(wrap, h1.nextSibling);
-      } else {
-        target.appendChild(wrap);
-      }
+      target.appendChild(wrap);
     }
 function sonicApplyPermissions() {
   sonicMountHeaderControls();
