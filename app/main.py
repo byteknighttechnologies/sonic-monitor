@@ -39,6 +39,74 @@ OIDS = {
     "if_high_speed": "1.3.6.1.2.1.31.1.1.1.15",
 }
 
+SYS_OIDS = {
+    "hr_cpu_load": "1.3.6.1.2.1.25.3.3.1.2",
+    "hr_stor_type": "1.3.6.1.2.1.25.2.3.1.2",
+    "hr_stor_descr": "1.3.6.1.2.1.25.2.3.1.3",
+    "hr_stor_units": "1.3.6.1.2.1.25.2.3.1.4",
+    "hr_stor_size": "1.3.6.1.2.1.25.2.3.1.5",
+    "hr_stor_used": "1.3.6.1.2.1.25.2.3.1.6",
+}
+
+HR_RAM_TYPE_OID = "1.3.6.1.2.1.25.2.1.2"
+
+
+def collect_host_cpu_mem(sw: sqlite3.Row) -> tuple[float | None, float | None, float | None, float | None]:
+    cpu_pct: float | None = None
+    mem_pct: float | None = None
+    mem_used_mb: float | None = None
+    mem_total_mb: float | None = None
+
+    try:
+        proc = subprocess.run(
+            build_snmpwalk_cmd(sw, SYS_OIDS["hr_cpu_load"]),
+            capture_output=True, text=True, timeout=6,
+        )
+        if proc.returncode == 0:
+            loads = [v for v in (to_int(x) for x in parse_snmp_walk(proc.stdout).values()) if v is not None]
+            if loads:
+                cpu_pct = round(sum(loads) / len(loads), 1)
+    except Exception:
+        pass
+
+    try:
+        stor_walk: dict[str, dict[int, str]] = {}
+        for k in ("hr_stor_type", "hr_stor_descr", "hr_stor_units", "hr_stor_size", "hr_stor_used"):
+            proc = subprocess.run(
+                build_snmpwalk_cmd(sw, SYS_OIDS[k]),
+                capture_output=True, text=True, timeout=6,
+            )
+            if proc.returncode != 0:
+                stor_walk = {}
+                break
+            stor_walk[k] = parse_snmp_walk(proc.stdout)
+
+        if stor_walk:
+            ram_idx = None
+            for idx, stype in stor_walk["hr_stor_type"].items():
+                if HR_RAM_TYPE_OID in stype or "25.2.1.2" in stype:
+                    ram_idx = idx
+                    break
+            if ram_idx is None:
+                for idx, descr in stor_walk["hr_stor_descr"].items():
+                    if "physical memory" in descr.lower() or descr.strip().lower() == "ram":
+                        ram_idx = idx
+                        break
+            if ram_idx is not None:
+                units = to_int(stor_walk["hr_stor_units"].get(ram_idx)) or 0
+                total_u = to_int(stor_walk["hr_stor_size"].get(ram_idx)) or 0
+                used_u = to_int(stor_walk["hr_stor_used"].get(ram_idx)) or 0
+                if units > 0 and total_u > 0 and used_u >= 0:
+                    total_bytes = units * total_u
+                    used_bytes = units * used_u
+                    mem_total_mb = round(total_bytes / (1024 * 1024), 1)
+                    mem_used_mb = round(used_bytes / (1024 * 1024), 1)
+                    mem_pct = round((used_u / total_u) * 100.0, 1)
+    except Exception:
+        pass
+
+    return cpu_pct, mem_pct, mem_used_mb, mem_total_mb
+
 ADMIN_MAP = {"1": "up", "2": "down", "3": "testing"}
 OPER_MAP = {
     "1": "up",
@@ -157,6 +225,15 @@ def open_db() -> sqlite3.Connection:
     sw_cols = {r["name"] for r in conn.execute("PRAGMA table_info(switches)").fetchall()}
     if sw_cols and "ssh_password_ref" not in sw_cols:
         conn.execute("ALTER TABLE switches ADD COLUMN ssh_password_ref TEXT;")
+    if sw_cols:
+        if "cpu_pct" not in sw_cols:
+            conn.execute("ALTER TABLE switches ADD COLUMN cpu_pct REAL;")
+        if "mem_pct" not in sw_cols:
+            conn.execute("ALTER TABLE switches ADD COLUMN mem_pct REAL;")
+        if "mem_used_mb" not in sw_cols:
+            conn.execute("ALTER TABLE switches ADD COLUMN mem_used_mb REAL;")
+        if "mem_total_mb" not in sw_cols:
+            conn.execute("ALTER TABLE switches ADD COLUMN mem_total_mb REAL;")
 
     ms_cols = {r["name"] for r in conn.execute("PRAGMA table_info(monitor_settings)").fetchall()}
     if ms_cols and "auto_snapshot_enabled" not in ms_cols:
@@ -429,9 +506,18 @@ def run_snmp_poll(conn: sqlite3.Connection, sw: sqlite3.Row) -> int:
             """,
             sample_rows,
         )
+        cpu_pct, mem_pct, mem_used_mb, mem_total_mb = collect_host_cpu_mem(sw)
         conn.execute(
-            "UPDATE switches SET last_snmp_ok_at = ?, last_error = NULL WHERE id = ?",
-            (now_ts, sw["id"]),
+            """
+            UPDATE switches
+            SET last_snmp_ok_at = ?, last_error = NULL,
+                cpu_pct = COALESCE(?, cpu_pct),
+                mem_pct = COALESCE(?, mem_pct),
+                mem_used_mb = COALESCE(?, mem_used_mb),
+                mem_total_mb = COALESCE(?, mem_total_mb)
+            WHERE id = ?
+            """,
+            (now_ts, cpu_pct, mem_pct, mem_used_mb, mem_total_mb, sw["id"]),
         )
         conn.execute("COMMIT;")
     except Exception:
@@ -1157,6 +1243,18 @@ def trigger_snapshot(request: Request, switch_id: str) -> dict[str, Any]:
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc))
 
+
+
+@app.get("/api/switches/{switch_id}/system")
+def get_switch_system(switch_id: str) -> dict[str, Any]:
+    with open_db() as conn:
+        row = conn.execute(
+            "SELECT id, cpu_pct, mem_pct, mem_used_mb, mem_total_mb, last_snmp_ok_at FROM switches WHERE id = ?",
+            (switch_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Switch not found")
+        return dict(row)
 
 @app.get("/api/switches/{switch_id}/health")
 def get_health(switch_id: str) -> list[dict[str, Any]]:

@@ -147,7 +147,21 @@
       border-color: var(--btn-border);
       color: var(--btn-text);
     }
-    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .charts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1200px) {
+  .charts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
     .chart-box {
       border: 1px solid var(--border);
       border-radius: 6px;
@@ -483,7 +497,15 @@
             <div class="chart-box">
               <h3>New Errors per Poll</h3>
               <div id="err-legend" class="legend">Red: Delta In + Out Errors</div>
-              <svg id="errors-chart" viewBox="0 0 440 185"></svg></div></div></div>
+              <svg id="errors-chart" viewBox="0 0 440 185"></svg></div>
+            <div class="chart-box">
+              <h3>CPU Usage</h3>
+              <div id="cpu-legend" class="legend">Blue: CPU %</div>
+              <svg id="cpu-chart" viewBox="0 0 440 185"></svg></div>
+            <div class="chart-box">
+              <h3>Memory Usage</h3>
+              <div id="mem-legend" class="legend">Green: Memory %</div>
+              <svg id="mem-chart" viewBox="0 0 440 185"></svg></div></div></div>
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
             <h2 style="margin:0;">Interface Health &amp; Optical DOM</h2>
@@ -869,6 +891,8 @@ async function removeSwitch(id) {
       document.getElementById("snap-list").innerHTML = "Click a switch and run Snapshot + Diff.";
       document.getElementById("octets-chart").innerHTML = "";
       document.getElementById("errors-chart").innerHTML = "";
+      document.getElementById("cpu-chart").innerHTML = "";
+      document.getElementById("mem-chart").innerHTML = "";
       closeSnapshotJson();
     }
     await loadSwitches();
@@ -934,6 +958,7 @@ function renderOpticsStatusNote(swId) {
 }
 
 async function loadHealth(forceOptics = false) {
+  if (selectedSwitch) loadSwitchSystemMetrics(selectedSwitch);
   if (!selectedSwitch) return;
   const swId = selectedSwitch;
   const rows = await api(`/api/switches/${swId}/health`);
@@ -1466,6 +1491,310 @@ window.addEventListener("DOMContentLoaded", () => {
   sonicCheckAuth();
 });
 /* === AUTH JS END === */
+
+const sysMetricHistory = {};
+
+async function loadSwitchSystemMetrics(switchId) {
+  const cpuSvg = document.getElementById("cpu-chart");
+  const memSvg = document.getElementById("mem-chart");
+  const cpuLeg = document.getElementById("cpu-legend");
+  const memLeg = document.getElementById("mem-legend");
+  if (!cpuSvg || !memSvg) return;
+  if (!switchId) {
+    cpuSvg.innerHTML = "";
+    memSvg.innerHTML = "";
+    if (cpuLeg) cpuLeg.textContent = "Blue: CPU %";
+    if (memLeg) memLeg.textContent = "Green: Memory %";
+    return;
+  }
+  try {
+    const res = await fetch(`/api/switches/${encodeURIComponent(switchId)}/system`);
+    if (!res.ok) return;
+    const d = await res.json();
+    const cpuVal = (d.cpu_pct !== null && d.cpu_pct !== undefined) ? Number(d.cpu_pct) : null;
+    const memVal = (d.mem_pct !== null && d.mem_pct !== undefined) ? Number(d.mem_pct) : null;
+    const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    if (!sysMetricHistory[switchId]) sysMetricHistory[switchId] = [];
+    const hist = sysMetricHistory[switchId];
+    const last = hist[hist.length - 1];
+    if (!last || last.cpu !== cpuVal || last.mem !== memVal || hist.length === 0) {
+      hist.push({ label: nowLabel, cpu: cpuVal, mem: memVal });
+      if (hist.length > 60) hist.shift();
+    }
+
+    if (cpuLeg) {
+      cpuLeg.textContent = cpuVal !== null ? `Blue: CPU (${cpuVal.toFixed(1)}%)` : "Blue: CPU (N/A)";
+    }
+    if (memLeg) {
+      if (memVal !== null) {
+        const mbTxt = (d.mem_used_mb != null && d.mem_total_mb != null)
+          ? ` — ${Number(d.mem_used_mb).toFixed(0)} / ${Number(d.mem_total_mb).toFixed(0)} MB`
+          : "";
+        memLeg.textContent = `Green: Memory (${memVal.toFixed(1)}%${mbTxt})`;
+      } else {
+        memLeg.textContent = "Green: Memory (N/A)";
+      }
+    }
+
+    const pts = hist.length === 1 ? [hist[0], { ...hist[0], label: nowLabel }] : hist;
+    const labels = pts.map(p => p.label);
+
+    if (cpuVal !== null) {
+      renderRateOrDeltaChart(cpuSvg, [{
+        name: "CPU %",
+        color: "#2563eb",
+        values: pts.map(p => p.cpu ?? 0),
+        labels
+      }], "%");
+    } else {
+      cpuSvg.innerHTML = `<text x="220" y="92" text-anchor="middle" fill="#94a3b8" font-size="12">CPU metrics unavailable</text>`;
+    }
+
+    if (memVal !== null) {
+      renderRateOrDeltaChart(memSvg, [{
+        name: "Mem %",
+        color: "#16a34a",
+        values: pts.map(p => p.mem ?? 0),
+        labels
+      }], "%");
+    } else {
+      memSvg.innerHTML = `<text x="220" y="92" text-anchor="middle" fill="#94a3b8" font-size="12">Memory metrics unavailable</text>`;
+    }
+  } catch (_) {}
+}
+
+</script>
+<script>
+
+</script>
+<script>
+/* === AUTH JS START === */
+let sonicCurrentUser = null;
+
+function sonicMountHeaderControls() {
+      if (document.getElementById("sonic-header-auth")) return;
+      const rightSlot = document.getElementById("topbar-auth-right");
+      const h1 = document.querySelector("h1");
+      const target = rightSlot || document.querySelector(".topbar-controls") || (h1 ? h1.parentElement : document.body);
+      const wrap = document.createElement("span");
+      wrap.id = "sonic-header-auth";
+      wrap.setAttribute("style", "display:inline-flex;align-items:center;gap:6px;margin:0;flex-wrap:nowrap;flex-shrink:0;width:auto;max-width:none;line-height:1;");
+      wrap.innerHTML = `
+        <span id="sonic-user-pill" class="sonic-role-pill" style="display:none;white-space:nowrap;width:auto;max-width:none;min-width:max-content;border-radius:6px;height:32px;box-sizing:border-box;align-items:center;padding:0 10px;background:#e2e8f0;color:#0f172a;font-size:12px;font-weight:600;line-height:1;flex-shrink:0;"></span>
+        <button id="sonic-users-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;margin:0;height:32px;align-items:center;" onclick="sonicOpenUsersModal()">Users</button>
+        <button id="sonic-logout-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;margin:0;height:32px;align-items:center;" onclick="sonicLogout()">Logout</button>
+      `;
+      target.appendChild(wrap);
+    }
+function sonicApplyPermissions() {
+  sonicMountHeaderControls();
+  const isAdmin = !!(sonicCurrentUser && sonicCurrentUser.role === "admin");
+  const pill = document.getElementById("sonic-user-pill");
+  const usersBtn = document.getElementById("sonic-users-btn");
+  const logoutBtn = document.getElementById("sonic-logout-btn");
+
+  if (pill) {
+    pill.style.display = sonicCurrentUser ? "inline-flex" : "none";
+    pill.textContent = sonicCurrentUser ? sonicCurrentUser.username : "";
+  }
+  if (usersBtn) {
+    usersBtn.style.display = isAdmin ? "inline-block" : "none";
+  }
+  if (logoutBtn) {
+    logoutBtn.style.display = sonicCurrentUser ? "inline-block" : "none";
+  }
+
+  document.querySelectorAll("button, input[type='submit']").forEach(btn => {
+    if (btn.classList.contains("sonic-hdr-btn") || btn.classList.contains("sonic-btn-primary") || btn.classList.contains("sonic-btn-sm") || btn.classList.contains("sonic-btn-danger") || btn.id === "sonic-login-submit") return;
+    const txt = (btn.textContent || "").trim().toLowerCase();
+    const isWrite = /^(add|create|delete|remove|poll|snapshot|switch config|save)/.test(txt) || /poll snmp|snapshot \+ diff|global settings/.test(txt);
+    if (isWrite) {
+      btn.disabled = !isAdmin;
+      btn.style.opacity = isAdmin ? "" : "0.45";
+      btn.style.cursor = isAdmin ? "" : "not-allowed";
+      btn.title = isAdmin ? "" : "Read-Only role: Admin required";
+    }
+  });
+}
+
+async function sonicCheckAuth() {
+  sonicMountHeaderControls();
+  const overlay = document.getElementById("sonic-login-overlay");
+  try {
+    const res = await fetch("/api/auth/me", { credentials: "include" });
+    const data = await res.json();
+    if (data.authenticated && data.user) {
+      sonicCurrentUser = data.user;
+      if (overlay) overlay.style.display = "none";
+      sonicApplyPermissions();
+      return;
+    }
+  } catch (_) {}
+  sonicCurrentUser = null;
+  if (overlay) overlay.style.display = "flex";
+}
+
+async function sonicLoginSubmit(ev) {
+  ev.preventDefault();
+  const errEl = document.getElementById("sonic-login-err");
+  if (errEl) errEl.style.display = "none";
+  const username = document.getElementById("sonic-login-user").value.trim();
+  const password = document.getElementById("sonic-login-pass").value;
+  const res = await fetch("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (errEl) {
+      errEl.textContent = data.detail || "Invalid credentials";
+      errEl.style.display = "block";
+    }
+    return;
+  }
+  sonicCurrentUser = data.user;
+  document.getElementById("sonic-login-pass").value = "";
+  document.getElementById("sonic-login-overlay").style.display = "none";
+  sonicApplyPermissions();
+}
+
+async function sonicLogout() {
+  await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+  sonicCurrentUser = null;
+  window.location.reload();
+}
+
+function sonicOpenUsersModal() {
+  if (!sonicCurrentUser || sonicCurrentUser.role !== "admin") return;
+  const modal = document.getElementById("sonic-users-modal");
+  if (modal) modal.style.display = "flex";
+  sonicLoadUsers();
+}
+
+function sonicCloseUsersModal() {
+  const modal = document.getElementById("sonic-users-modal");
+  if (modal) modal.style.display = "none";
+}
+
+function sonicSetUsersMsg(msg, isErr = false) {
+  const el = document.getElementById("sonic-users-status");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.style.color = isErr ? "#dc2626" : "#0284c7";
+}
+
+async function sonicLoadUsers() {
+  const tbody = document.getElementById("sonic-users-tbody");
+  if (!tbody || !sonicCurrentUser || sonicCurrentUser.role !== "admin") return;
+  const res = await fetch("/api/auth/users", { credentials: "include" });
+  if (!res.ok) return;
+  const users = await res.json();
+  tbody.innerHTML = users.map(u => {
+    const enc = encodeURIComponent(u.username);
+    const isSelf = sonicCurrentUser.username === u.username;
+    return `<tr>
+      <td>${u.username}</td>
+      <td>${u.role === "admin" ? "Admin" : "Read Only"}</td>
+      <td style="display:flex;gap:6px;">
+        <button type="button" class="sonic-btn-sm" onclick="sonicResetPassword('${enc}')">Reset Password</button>
+        <button type="button" class="sonic-btn-danger" ${isSelf ? "disabled" : ""} style="${isSelf ? "opacity:0.45;cursor:not-allowed;" : ""}" onclick="sonicDeleteUser('${enc}')">Remove</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+async function sonicCreateUser(ev) {
+  ev.preventDefault();
+  sonicSetUsersMsg("");
+  const username = document.getElementById("sonic-new-user").value.trim();
+  const password = document.getElementById("sonic-new-pass").value;
+  const role = document.getElementById("sonic-new-role").value;
+  const res = await fetch("/api/auth/users", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ username, password, role }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    sonicSetUsersMsg(data.detail || "Could not add user", true);
+    return;
+  }
+  document.getElementById("sonic-new-user").value = "";
+  document.getElementById("sonic-new-pass").value = "";
+  sonicSetUsersMsg(`Added ${data.username} (${data.role})`);
+  await sonicLoadUsers();
+}
+
+async function sonicResetPassword(encUsername) {
+  const username = decodeURIComponent(encUsername);
+  const password = window.prompt(`New password for ${username} (min 6 chars):`);
+  if (!password) return;
+  const res = await fetch(`/api/auth/users/${encUsername}/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    sonicSetUsersMsg(data.detail || "Reset failed", true);
+    return;
+  }
+  sonicSetUsersMsg(`Reset password for ${username}`);
+}
+
+async function sonicDeleteUser(encUsername) {
+  const username = decodeURIComponent(encUsername);
+  if (!window.confirm(`Remove user "${username}"?`)) return;
+  const res = await fetch(`/api/auth/users/${encUsername}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    sonicSetUsersMsg(data.detail || "Remove failed", true);
+    return;
+  }
+  sonicSetUsersMsg(`Removed user ${username}`);
+  await sonicLoadUsers();
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  sonicCheckAuth();
+});
+/* === AUTH JS END === */
+
+async function loadSwitchSystemMetrics(switchId) {
+  const cpuEl = document.getElementById("cpu-usage-badge");
+  const memEl = document.getElementById("mem-usage-badge");
+  if (!cpuEl || !memEl) return;
+  if (!switchId) {
+    cpuEl.textContent = "CPU: —";
+    memEl.textContent = "Memory: —";
+    return;
+  }
+  try {
+    const res = await fetch(`/api/switches/${encodeURIComponent(switchId)}/system`);
+    if (!res.ok) return;
+    const d = await res.json();
+    cpuEl.textContent = (d.cpu_pct !== null && d.cpu_pct !== undefined)
+      ? `CPU: ${Number(d.cpu_pct).toFixed(1)}%`
+      : "CPU: N/A";
+    if (d.mem_pct !== null && d.mem_pct !== undefined) {
+      const detail = (d.mem_used_mb != null && d.mem_total_mb != null)
+        ? ` (${Number(d.mem_used_mb).toFixed(0)} / ${Number(d.mem_total_mb).toFixed(0)} MB)`
+        : "";
+      memEl.textContent = `Memory: ${Number(d.mem_pct).toFixed(1)}%${detail}`;
+    } else {
+      memEl.textContent = "Memory: N/A";
+    }
+  } catch (_) {}
+}
+
 </script>
 </body>
 </html>
