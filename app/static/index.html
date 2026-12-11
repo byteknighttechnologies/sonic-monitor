@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <title>SONiC-Monitor</title>
@@ -452,34 +452,6 @@
       <button id="refresh-toggle" type="button" class="secondary" onclick="toggleAutoRefresh()">Start Auto-Refresh</button>
       <button id="theme-toggle" type="button" class="secondary" onclick="toggleTheme()">Light Mode</button></div></div>
 
-  <div id="global-drawer-backdrop" class="modal-backdrop hidden" onclick="onBackdropClick(event)">
-    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="global-drawer-title">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
-        <h2 id="global-drawer-title" style="margin:0;">Global Settings</h2>
-        <button type="button" class="secondary" style="margin-right:0;" onclick="closeGlobalDrawer()">Close</button></div>
-      <div class="status-note" style="margin-top:0;margin-bottom:12px;">
-        Polling, Auto Config Pull &amp; Retention (Max 14 Days) for all enabled switches.</div>
-      <form id="settings-form">
-        <div class="drawer-section">
-          <label class="inline-check">
-            <input id="polling_enabled" type="checkbox" checked />
-            Enable Automatic SNMP Polling</label>
-          <label>Poll Frequency (seconds, 10–86400)</label>
-          <input id="poll_interval_sec" type="number" min="10" max="86400" value="60" /></div>
-
-        <div class="drawer-section">
-          <label class="inline-check">
-            <input id="auto_snapshot_enabled" type="checkbox" />
-            Enable Automatic Config Pull (Snapshots + Diffs)</label>
-          <label>Config Pull Frequency (seconds, 30–86400)</label>
-          <input id="snapshot_interval_sec" type="number" min="30" max="86400" value="300" /></div>
-
-        <div class="drawer-section">
-          <label>Storage Retention (days, 1–14 max)</label>
-          <input id="retention_days" type="number" min="1" max="14" value="7" /></div>
-
-        <button type="submit">Save Global Settings</button>
-        <div id="settings-status" class="status-note"></div></form></div></div>
 
   <div class="grid">
     <div>
@@ -487,11 +459,11 @@
         <h2>Switches</h2>
         <div id="sw-list"></div></div></div>
     <div>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:6px;"><button id="tab-btn-switch-config" type="button" class="tab-btn" onclick="switchTab('switch-config')">Add Switch</button></div>
       <div class="tab-bar" role="tablist" aria-label="Switch Workspace Views">
         <button id="tab-btn-health" type="button" role="tab" class="tab-btn active" onclick="switchTab('health')">Health &amp; Graphs</button>
         <button id="tab-btn-snapshots" type="button" role="tab" class="tab-btn" onclick="switchTab('snapshots')">Snapshots &amp; Diffs</button>
-        <button id="tab-btn-logs" type="button" role="tab" class="tab-btn" onclick="switchTab('logs')">Log Tail</button>
-        <button id="tab-btn-switch-config" type="button" role="tab" class="tab-btn" onclick="switchTab('switch-config')">Switch Config</button></div>
+        <button id="tab-btn-logs" type="button" role="tab" class="tab-btn" onclick="switchTab('logs')">Log Tail</button></div>
 
       <div id="tab-panel-health">
         <div class="card">
@@ -509,7 +481,7 @@
                 <option value="">All Interfaces (Sum)</option></select></div></div>
           <div class="charts-grid">
             <div class="chart-box">
-              <h3>Throughput Rate (Mbps)</h3>
+              <h3>Throughput Rate</h3>
               <div id="rate-legend" class="legend">Blue: RX Mbps | Green: TX Mbps</div>
               <svg id="octets-chart" viewBox="0 0 440 185"></svg></div>
             <div class="chart-box">
@@ -588,7 +560,44 @@
                 <option value="AES">AES</option>
                 <option value="DES">DES</option></select>
               <label>Priv Pass Ref (or env:VAR)</label><input id="snmp_v3_priv_pass_ref" type="password" placeholder="env:SW1_SNMP_V3_PRIV_PASS" /></div>
-            <button type="submit" style="margin-top:12px;">Save Switch</button></form></div></div></div></div>
+            <button type="submit" style="margin-top:12px;">Save Switch</button></form></div></div>
+
+      <div id="tab-panel-global-settings" class="hidden">
+        <style>
+          #tab-panel-global-settings .drawer-section { padding: 10px 12px; margin-bottom: 10px; }
+          #tab-panel-global-settings label { margin-top: 6px; }
+          #tab-panel-global-settings input[type="number"] { padding: 6px 8px; }
+          #tab-panel-global-settings button[type="submit"] { margin-top: 4px; padding: 8px 14px; }
+        </style>
+        <div class="card" style="max-width:560px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+                  <h2 id="global-drawer-title" style="margin:0;">Global Settings</h2>
+                  <button type="button" class="secondary" style="margin-right:0;" onclick="closeGlobalDrawer()">Close</button></div>
+                <div class="status-note" style="margin-top:0;margin-bottom:12px;">
+                  Polling, Auto Config Pull &amp; Retention (Max 14 Days) for all enabled switches.</div>
+                <form id="settings-form">
+                  <div class="drawer-section">
+                    <label class="inline-check">
+                      <input id="polling_enabled" type="checkbox" checked />
+                      Enable Automatic SNMP Polling</label>
+                    <label>Poll Frequency (seconds, 10–86400)</label>
+                    <input id="poll_interval_sec" type="number" min="10" max="86400" value="60" /></div>
+          
+                  <div class="drawer-section">
+                    <label class="inline-check">
+                      <input id="auto_snapshot_enabled" type="checkbox" />
+                      Enable Automatic Config Pull (Snapshots + Diffs)</label>
+                    <label>Config Pull Frequency (seconds, 30–86400)</label>
+                    <input id="snapshot_interval_sec" type="number" min="30" max="86400" value="300" /></div>
+          
+                  <div class="drawer-section">
+                    <label>Storage Retention (days, 1–14 max)</label>
+                    <input id="retention_days" type="number" min="1" max="14" value="7" /></div>
+          
+                  <button type="submit">Save Global Settings</button>
+                  <div id="settings-status" class="status-note"></div></form>
+        </div>
+      </div></div></div>
 <script>
 let selectedSwitch = null;
 let activeTab = "health";
@@ -604,20 +613,17 @@ let currentSettings = {
   retention_days: 7
 };
 
-const TAB_KEYS = ["health", "snapshots", "logs", "switch-config"];
+const TAB_KEYS = ["health", "snapshots", "logs", "switch-config", "global-settings"];
 
 function openGlobalDrawer() {
-  document.getElementById("global-drawer-backdrop").classList.remove("hidden");
+  switchTab("global-settings");
 }
 
 function closeGlobalDrawer() {
-  document.getElementById("global-drawer-backdrop").classList.add("hidden");
+  switchTab("health");
 }
 
 function onBackdropClick(e) {
-  if (e.target && e.target.id === "global-drawer-backdrop") {
-    closeGlobalDrawer();
-  }
 }
 
 document.addEventListener("keydown", (e) => {
@@ -641,8 +647,8 @@ function switchTab(tabName) {
   activeTab = TAB_KEYS.includes(tabName) ? tabName : "health";
   localStorage.setItem("sonic_monitor_active_tab", activeTab);
   for (const k of TAB_KEYS) {
-    document.getElementById(`tab-btn-${k}`).classList.toggle("active", k === activeTab);
-    document.getElementById(`tab-panel-${k}`).classList.toggle("hidden", k !== activeTab);
+    document.getElementById(`tab-btn-${k}`)?.classList.toggle("active", k === activeTab);
+    document.getElementById(`tab-panel-${k}`)?.classList.toggle("hidden", k !== activeTab);
   }
   if (selectedSwitch) {
     if (activeTab === "health") {
@@ -761,7 +767,7 @@ function applyTheme(theme) {
 }
 
 function toggleTheme() {
-  const current = document.documentElement.getAttribute("data-theme") || "dark";
+  const current = document.documentElement.getAttribute("data-theme") || "light";
   applyTheme(current === "dark" ? "light" : "dark");
 }
 
@@ -1025,7 +1031,22 @@ if (!window._opticsDbFetchInFlight[swId]) {
       const hReason = dom.optic_health_reason || "";
       const rowStyle = hStatus === "WARN" ? ' style="background:#fff3cd;"' : "";
       const healthText = hStatus === "WARN" ? `WARN${hReason ? `: ${hReason}` : ""}` : (hStatus === "OK" ? "OK" : "—");
-      return `<tr${rowStyle}><td>${r.if_name}</td><td>${r.admin_status}</td><td>${r.oper_status}</td><td>${r.speed_mbps ?? ""}</td><td>${r.in_octets ?? ""}</td><td>${r.out_octets ?? ""}</td><td>${r.in_errors ?? 0}/${r.out_errors ?? 0}</td><td>${dom.optic ?? "—"}</td><td>${dom.dom_supported ?? "—"}</td><td>${dom.temp_c ?? "—"}</td><td>${dom.tx_pwr_dbm ?? "—"}</td><td>${dom.rx_pwr_dbm ?? "—"}</td><td>${healthText}</td></tr>`;
+      const formatOctets = (val) => {
+        if (val === null || val === undefined || val === "") return "—";
+        const num = Number(val);
+        if (!Number.isFinite(num) || num < 0) return String(val);
+        const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+        let idx = 0;
+        let scaled = num;
+        while (scaled >= 1000 && idx < units.length - 1) {
+          scaled /= 1000;
+          idx += 1;
+        }
+        return idx === 0 ? `${scaled} B` : `${scaled.toFixed(2)} ${units[idx]}`;
+      };
+      const inOctetsText = formatOctets(r.in_octets);
+      const outOctetsText = formatOctets(r.out_octets);
+      return `<tr${rowStyle}><td>${r.if_name}</td><td>${r.admin_status}</td><td>${r.oper_status}</td><td>${r.speed_mbps ?? ""}</td><td title="${r.in_octets ?? ""}">${inOctetsText}</td><td title="${r.out_octets ?? ""}">${outOctetsText}</td><td>${r.in_errors ?? 0}/${r.out_errors ?? 0}</td><td>${dom.optic ?? "—"}</td><td>${dom.dom_supported ?? "—"}</td><td>${dom.temp_c ?? "—"}</td><td>${dom.tx_pwr_dbm ?? "—"}</td><td>${dom.rx_pwr_dbm ?? "—"}</td><td>${healthText}</td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -1129,12 +1150,16 @@ async function loadSamples() {
     labels.push((curr.sampled_at || "").slice(11, 19));
   }
 
-  const lastRx = rxMbps.length ? formatNum(rxMbps[rxMbps.length - 1]) : "0.00";
-  const lastTx = txMbps.length ? formatNum(txMbps[txMbps.length - 1]) : "0.00";
+  const fmtRate = (val) => {
+    const n = Number(val || 0);
+    return n >= 1000 ? `${formatNum(n / 1000)} Gbps` : `${formatNum(n)} Mbps`;
+  };
+  const lastRx = rxMbps.length ? fmtRate(rxMbps[rxMbps.length - 1]) : "0.00 Mbps";
+  const lastTx = txMbps.length ? fmtRate(txMbps[txMbps.length - 1]) : "0.00 Mbps";
   const maxErr = deltaErrs.length ? Math.max(...deltaErrs) : 0;
 
   document.getElementById("rate-legend").textContent =
-    `Blue: RX (${lastRx} Mbps) | Green: TX (${lastTx} Mbps)`;
+    `Blue: RX (${lastRx}) | Green: TX (${lastTx})`;
   document.getElementById("err-legend").textContent =
     `Red: Delta Errors (peak ${maxErr} / interval)`;
 
@@ -1219,7 +1244,7 @@ document.getElementById("sw-form").addEventListener("submit", async (e) => {
   } catch (err) { alert(err.message); }
 });
 
-applyTheme(localStorage.getItem("sonic_monitor_theme") || "dark");
+applyTheme(localStorage.getItem("sonic_monitor_theme") || "light");
 switchTab(localStorage.getItem("sonic_monitor_active_tab") || "health");
 const savedRefreshSec = Number(localStorage.getItem("sonic_monitor_refresh_sec") || "0");
 if ([10, 30].includes(savedRefreshSec)) {
