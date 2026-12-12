@@ -835,7 +835,7 @@ class SwitchIn(BaseModel):
 
 app = FastAPI(title="SONiC-Monitor", lifespan=lifespan)
 
-# === AUTH & USER MANAGEMENT START ===
+# auth
 from fastapi import Request, Response, WebSocket, WebSocketDisconnect
 
 def _load_or_create_auth_secret() -> str:
@@ -1080,7 +1080,6 @@ def api_delete_user(username: str, request: Request) -> dict[str, Any]:
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="User not found")
     return {"username": username, "deleted": True}
-# === AUTH & USER MANAGEMENT END ===
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -1655,7 +1654,7 @@ def get_log_tail(request: Request, switch_id: str,
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc))
 
-# === MANUAL-CREDENTIAL ADMIN SSH TERMINAL WEBSOCKET ===
+# ssh terminal websocket
 SSH_IDLE_TIMEOUT_SEC = 900
 
 @app.websocket("/ws/ssh/{switch_id}")
