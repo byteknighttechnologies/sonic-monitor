@@ -335,7 +335,35 @@
     overflow: auto;
   }
 
-</style>
+    #cmp-left-pane .cmp-line.cmp-mod,
+    #cmp-left-pane .cmp-line.cmp-del,
+    .cmp-line.cmp-left.cmp-mod,
+    .cmp-line.cmp-left.cmp-del {
+      background: #fef3c7;
+      border-left: 3px solid #d97706;
+    }
+    #cmp-right-pane .cmp-line.cmp-mod,
+    #cmp-right-pane .cmp-line.cmp-add,
+    .cmp-line.cmp-right.cmp-mod,
+    .cmp-line.cmp-right.cmp-add {
+      background: #e0f2fe;
+      border-left: 3px solid #0284c7;
+    }
+    body.dark #cmp-left-pane .cmp-line.cmp-mod,
+    body.dark #cmp-left-pane .cmp-line.cmp-del,
+    body.dark .cmp-line.cmp-left.cmp-mod,
+    body.dark .cmp-line.cmp-left.cmp-del {
+      background: rgba(245, 158, 11, 0.24);
+      border-left-color: #fbbf24;
+    }
+    body.dark #cmp-right-pane .cmp-line.cmp-mod,
+    body.dark #cmp-right-pane .cmp-line.cmp-add,
+    body.dark .cmp-line.cmp-right.cmp-mod,
+    body.dark .cmp-line.cmp-right.cmp-add {
+      background: rgba(14, 165, 233, 0.24);
+      border-left-color: #38bdf8;
+    }
+  </style>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>

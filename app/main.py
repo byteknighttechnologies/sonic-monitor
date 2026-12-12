@@ -1814,6 +1814,7 @@ async def ws_ssh_terminal(websocket: WebSocket, switch_id: str) -> None:
             "ssh",
             "-tt",
             "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "UserKnownHostsFile=/tmp/sonic_known_hosts",
             "-o", "NumberOfPasswordPrompts=1",
             "-p", str(int(sw["ssh_port"] or 22)),
         ]
