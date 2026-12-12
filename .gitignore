@@ -12,3 +12,4 @@ __pycache__/
 *.bak*
 snapshots/
 .DS_Store
+data/
