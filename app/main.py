@@ -56,7 +56,7 @@ SYS_OIDS = {
 HR_RAM_TYPE_OID = "1.3.6.1.2.1.25.2.1.2"
 
 def collect_host_cpu_mem(sw: sqlite3.Row) -> tuple[float | None, float | None, float | None, float | None]:
-    """Query HOST-RESOURCES-MIB for average CPU load and physical RAM usage."""
+    """Get host CPU and RAM via SNMP."""
     cpu_pct: float | None = None
     mem_pct: float | None = None
     mem_used_mb: float | None = None
@@ -216,7 +216,7 @@ def cutoff_iso(retention_days: int) -> str:
     return dt_cut.strftime("%Y-%m-%dT%H-%M-%SZ")
 
 def open_db() -> sqlite3.Connection:
-    """Open SQLite with WAL/busy_timeout and apply lightweight column additions."""
+    """Open SQLite DB and apply column migrations."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH), timeout=10.0, isolation_level=None)
@@ -275,7 +275,7 @@ def get_settings(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 def prune_expired_data(conn: sqlite3.Connection, retention_days: int) -> dict[str, int]:
-    """Delete old interface samples and expired snapshots while keeping each switch's latest snapshot."""
+    """Prune old samples and snapshots, keeping latest per switch."""
     cut = cutoff_iso(retention_days)
     deleted_samples = 0
     deleted_snapshots = 0
@@ -330,7 +330,7 @@ def resolve_secret(ref_or_val: str | None) -> str | None:
     return ref_or_val
 
 def atomic_write_bytes(target_path: Path, data: bytes) -> None:
-    """Write via temp file + fsync + os.replace to avoid partial/corrupt snapshot files."""
+    """Atomically write bytes to disk."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{target_path.name}.",
@@ -432,7 +432,7 @@ def to_int(val: str | None) -> int | None:
     return int(m.group(0)) if m else None
 
 def run_snmp_poll(conn: sqlite3.Connection, sw: sqlite3.Row) -> int:
-    """Poll interface MIB counters via snmpwalk and record health + time-series samples."""
+    """Poll switch interfaces over SNMP and save samples."""
     now_ts = utc_now_iso()
     try:
         walked: dict[str, dict[int, str]] = {}
@@ -633,7 +633,7 @@ def parse_optical_dom(raw_text: str) -> dict[str, dict[str, str]]:
     return metrics_by_if
 
 def run_ssh_cmd(sw: sqlite3.Row, remote_cmd: str, timeout: int = 20) -> str:
-    """Run a remote command via sshpass (password auth) or non-interactive key/batch SSH."""
+    """Run an SSH command on a switch."""
     password = resolve_secret(sw["ssh_password_ref"])
     ssh_cmd = [
         "ssh",
@@ -658,7 +658,7 @@ def run_ssh_cmd(sw: sqlite3.Row, remote_cmd: str, timeout: int = 20) -> str:
     return proc.stdout
 
 def run_config_snapshot(conn: sqlite3.Connection, sw: sqlite3.Row) -> dict[str, Any]:
-    """Capture a JSON switch config snapshot, deduplicate by SHA-256, and record diffs."""
+    """Capture switch config JSON and record changes."""
     now_ts = utc_now_iso()
     try:
         raw_out = run_ssh_cmd(sw, sw["snapshot_cmd"] or "sonic-cfggen -d --print-data")
@@ -760,7 +760,7 @@ async def _run_auto_snmp_for_switch(switch_id: str) -> None:
     await asyncio.to_thread(_work)
 
 async def _background_loop() -> None:
-    """Periodic worker for SNMP polling, optional config snapshots, and retention pruning."""
+    """Run periodic SNMP polling, snapshots, and pruning."""
     tick_sec = 5
     last_snmp_run = 0.0
     last_snap_run = 0.0
@@ -839,7 +839,7 @@ app = FastAPI(title="SONiC-Monitor", lifespan=lifespan)
 from fastapi import Request, Response, WebSocket, WebSocketDisconnect
 
 def _load_or_create_auth_secret() -> str:
-    """Load SONIC_AUTH_SECRET or persist a generated 0600 secret file under DATA_DIR."""
+    """Load auth secret from env or disk."""
     env_secret = (os.environ.get("SONIC_AUTH_SECRET") or "").strip()
     if env_secret:
         return env_secret
@@ -917,7 +917,7 @@ def _read_session_cookie(token: str | None) -> dict[str, str] | None:
         return None
 
 def _ensure_auth_users(conn: sqlite3.Connection) -> None:
-    """Seed default admin/readonly users if missing (does not overwrite existing rows)."""
+    """Create default admin and readonly users if missing."""
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS users (
