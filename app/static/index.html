@@ -811,8 +811,6 @@ function closeGlobalDrawer() {
   switchTab("health");
 }
 
-function onBackdropClick(e) {
-}
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeGlobalDrawer();
@@ -934,23 +932,6 @@ function onRefreshIntervalChange() {
   }
 }
 
-function toggleAutoRefresh() {
-  const sel = document.getElementById("refresh-interval");
-  const currentSec = Number(sel.value || 0);
-  if (refreshTimerId !== null || currentSec > 0) {
-    sel.value = "0";
-    localStorage.setItem("sonic_monitor_refresh_sec", "0");
-    stopAutoRefresh();
-  } else {
-    sel.value = "10";
-    localStorage.setItem("sonic_monitor_refresh_sec", "10");
-    startAutoRefresh(10);
-    if (selectedSwitch && activeTab === "health") {
-      loadHealth();
-      loadSamples();
-    }
-  }
-}
 
 function applyTheme(theme) {
   const next = theme === "light" ? "light" : "dark";
@@ -1087,26 +1068,27 @@ async function loadSwitches() {
     const isExpanded = expandedSwitchIds.has(sw.id);
     const isAdmin = Boolean(typeof sonicCurrentUser !== "undefined" && sonicCurrentUser && sonicCurrentUser.role === "admin");
     const label = sw.display_name || sw.id;
-    const safeLabel = String(label).replace(/'/g, "&#39;");
+    const escId = escapeHtml(sw.id).replace(/'/g, "&#39;");
+    const escLabel = escapeHtml(label).replace(/'/g, "&#39;");
     return `
-      <div class="sw-item ${isSelected ? "active" : ""}" onclick="selectSw('${sw.id}')">
+      <div class="sw-item ${isSelected ? "active" : ""}" onclick="selectSw('${escId}')">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-          <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${label}</strong>
+          <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(label)}</strong>
           <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;" onclick="event.stopPropagation()">
-            ${isAdmin ? `<button type="button" class="secondary" style="padding:2px 6px;font-size:12px;" onclick="renameSwitch(event, '${sw.id}', '${safeLabel}')">Rename</button>` : ""}
-            <button type="button" class="secondary" style="padding:2px 7px;font-size:13px;font-weight:700;" title="${isExpanded ? "Collapse" : "Expand"}" onclick="toggleSwitchCard(event, '${sw.id}')">${isExpanded ? "-" : "+"}</button>
+            ${isAdmin ? `<button type="button" class="secondary" style="padding:2px 6px;font-size:12px;" onclick="renameSwitch(event, '${escId}', '${escLabel}')">Rename</button>` : ""}
+            <button type="button" class="secondary" style="padding:2px 7px;font-size:13px;font-weight:700;" title="${isExpanded ? "Collapse" : "Expand"}" onclick="toggleSwitchCard(event, '${escId}')">${isExpanded ? "-" : "+"}</button>
           </div>
         </div>
         <div class="${isExpanded ? "" : "hidden"}" style="margin-top:8px;">
-          <div class="meta">${sw.host} — SNMPv${sw.snmp_version}</div>
+          <div class="meta">${escapeHtml(sw.host)} — SNMPv${escapeHtml(sw.snmp_version)}</div>
           <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
             <span class="pill ${hasPoll ? "on" : "off"}">Auto Poll: ${hasPoll ? "ON" : "OFF"}</span>
             <span class="pill ${hasSnap ? "on" : "off"}">Auto Snapshots: ${hasSnap ? "ON" : "OFF"}</span>
           </div>
           ${isAdmin ? `<div style="margin-top:8px;" onclick="event.stopPropagation()">
-            <button class="secondary" onclick="doPoll('${sw.id}')">Poll SNMP</button>
-            <button class="secondary" onclick="doSnap('${sw.id}')">Snapshot + Diff</button>
-            <button class="danger" onclick="removeSwitch('${sw.id}')">Remove</button>
+            <button class="secondary" onclick="doPoll('${escId}')">Poll SNMP</button>
+            <button class="secondary" onclick="doSnap('${escId}')">Snapshot + Diff</button>
+            <button class="danger" onclick="removeSwitch('${escId}')">Remove</button>
           </div>` : ""}
         </div>
       </div>
@@ -1197,10 +1179,49 @@ function renderOpticsStatusNote(swId) {
     noteEl.style.marginBottom = "10px";
     return;
   }
-  noteEl.textContent = st.isError ? `Optical SSH Error: ${st.message}` : `Optical DOM: ${st.message}`;
   noteEl.className = st.isError ? "err" : "status-note";
   noteEl.style.marginTop = "0";
   noteEl.style.marginBottom = "10px";
+  noteEl.style.padding = "8px 12px";
+  noteEl.style.borderRadius = "8px";
+  noteEl.style.fontSize = "13px";
+  noteEl.style.lineHeight = "1.45";
+  noteEl.style.display = "flex";
+  noteEl.style.flexWrap = "wrap";
+  noteEl.style.alignItems = "center";
+  noteEl.style.gap = "8px";
+
+  if (st.isError) {
+    noteEl.style.background = "rgba(239, 68, 68, 0.08)";
+    noteEl.style.border = "1px solid rgba(239, 68, 68, 0.25)";
+    noteEl.innerHTML = `<span style="font-weight:600;">Optical SSH Error:</span><span>${escapeHtml(st.message || "")}</span>`;
+    return;
+  }
+
+  noteEl.style.background = "rgba(148, 163, 184, 0.12)";
+  noteEl.style.border = "1px solid rgba(148, 163, 184, 0.25)";
+
+  const rawMsg = String(st.message || "");
+  const parts = rawMsg.split(" — ");
+  const leftPart = parts[0] || rawMsg;
+  const rightPart = parts.slice(1).join(" — ");
+
+  const m = leftPart.match(/^(DB cached|Cached|Live)\s*\((.+)\)$/i);
+  let badgeHtml = `<span style="font-weight:600;">Optical DOM</span>`;
+  let metaHtml = `<span>${escapeHtml(leftPart)}</span>`;
+
+  if (m) {
+    const label = m[1];
+    const stamp = m[2];
+    badgeHtml = `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(59, 130, 246, 0.14);color:#2563eb;">${escapeHtml(label)}</span>`;
+    metaHtml = `<span style="font-weight:500;">${escapeHtml(stamp)}</span>`;
+  }
+
+  const hintHtml = rightPart
+    ? `<span style="opacity:0.8;">• ${escapeHtml(rightPart)}</span>`
+    : "";
+
+  noteEl.innerHTML = `${badgeHtml}${metaHtml}${hintHtml}`;
 }
 
 async function loadHealth(forceOptics = false) {
@@ -1282,9 +1303,7 @@ if (!window._opticsDbFetchInFlight[swId]) {
         if (typeof saveOpticsToCache === "function") {
           saveOpticsToCache(swId, d.interfaces, d.command || "");
         }
-        if (typeof renderHealthTable === "function") {
-          renderHealthTable();
-        }
+        renderHealthTable(swId);
       }
     })
     .catch(() => {
@@ -1292,9 +1311,20 @@ if (!window._opticsDbFetchInFlight[swId]) {
     });
 }
 }
-  const optMap = opticsBySwitch[swId] || {};
+  window._lastHealthRowsBySwitch = window._lastHealthRowsBySwitch || {};
+  window._lastHealthRowsBySwitch[swId] = rows;
+  renderHealthTable(swId, rows);
+}
 
-  document.getElementById("health-table").innerHTML = `<table>
+function renderHealthTable(swId, rowsArg) {
+  const targetId = swId || selectedSwitch;
+  if (!targetId) return;
+  const rows = rowsArg || (window._lastHealthRowsBySwitch && window._lastHealthRowsBySwitch[targetId]) || [];
+  const container = document.getElementById("health-table");
+  if (!container) return;
+  const optMap = opticsBySwitch[targetId] || {};
+
+  container.innerHTML = `<table>
     <tr><th>Interface</th><th>Admin</th><th>Oper</th><th>Speed (Mbps)</th><th>In Octets</th><th>Out Octets</th><th>In/Out Err</th><th>Optic</th><th>DOM</th><th>Temp (°C)</th><th>TX (dBm)</th><th>RX (dBm)</th><th>Health</th></tr>
     ${rows.map(r => {
       const dom = optMap[r.if_name] || {};
@@ -1317,7 +1347,7 @@ if (!window._opticsDbFetchInFlight[swId]) {
       };
       const inOctetsText = formatOctets(r.in_octets);
       const outOctetsText = formatOctets(r.out_octets);
-      return `<tr${rowStyle}><td>${r.if_name}</td><td>${r.admin_status}</td><td>${r.oper_status}</td><td>${r.speed_mbps ?? ""}</td><td title="${r.in_octets ?? ""}">${inOctetsText}</td><td title="${r.out_octets ?? ""}">${outOctetsText}</td><td>${r.in_errors ?? 0}/${r.out_errors ?? 0}</td><td>${dom.optic ?? "—"}</td><td>${dom.dom_supported ?? "—"}</td><td>${dom.temp_c ?? "—"}</td><td>${dom.tx_pwr_dbm ?? "—"}</td><td>${dom.rx_pwr_dbm ?? "—"}</td><td>${healthText}</td></tr>`;
+      return `<tr${rowStyle}><td>${escapeHtml(r.if_name ?? "")}</td><td>${escapeHtml(r.admin_status ?? "")}</td><td>${escapeHtml(r.oper_status ?? "")}</td><td>${escapeHtml(r.speed_mbps ?? "")}</td><td title="${escapeHtml(r.in_octets ?? "")}">${escapeHtml(inOctetsText)}</td><td title="${escapeHtml(r.out_octets ?? "")}">${escapeHtml(outOctetsText)}</td><td>${r.in_errors ?? 0}/${r.out_errors ?? 0}</td><td>${escapeHtml(dom.optic ?? "—")}</td><td>${escapeHtml(dom.dom_supported ?? "—")}</td><td>${escapeHtml(dom.temp_c ?? "—")}</td><td>${escapeHtml(dom.tx_pwr_dbm ?? "—")}</td><td>${escapeHtml(dom.rx_pwr_dbm ?? "—")}</td><td>${escapeHtml(healthText)}</td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -1783,9 +1813,6 @@ loadSettings().then(() => {
 });
 </script>
 <script>
-
-</script>
-<script>
 /* === AUTH JS START === */
 let sonicCurrentUser = null;
 
@@ -1919,7 +1946,7 @@ async function sonicLoadUsers() {
     const enc = encodeURIComponent(u.username);
     const isSelf = sonicCurrentUser.username === u.username;
     return `<tr>
-      <td>${u.username}</td>
+      <td>${escapeHtml(u.username)}</td>
       <td>${u.role === "admin" ? "Admin" : "Read Only"}</td>
       <td style="display:flex;gap:6px;">
         <button type="button" class="sonic-btn-sm" onclick="sonicResetPassword('${enc}')">Reset Password</button>
@@ -2065,142 +2092,6 @@ async function loadSwitchSystemMetrics(switchId) {
 
 </script>
 <script>
-
-</script>
-<script>
-/* === AUTH JS START === */
-let sonicCurrentUser = null;
-
-
-
-function sonicOpenUsersModal() {
-  if (!sonicCurrentUser || sonicCurrentUser.role !== "admin") return;
-  const modal = document.getElementById("sonic-users-modal");
-  if (modal) modal.style.display = "flex";
-  sonicLoadUsers();
-}
-
-function sonicCloseUsersModal() {
-  const modal = document.getElementById("sonic-users-modal");
-  if (modal) modal.style.display = "none";
-}
-
-function sonicSetUsersMsg(msg, isErr = false) {
-  const el = document.getElementById("sonic-users-status");
-  if (!el) return;
-  el.textContent = msg || "";
-  el.style.color = isErr ? "#dc2626" : "#0284c7";
-}
-
-async function sonicLoadUsers() {
-  const tbody = document.getElementById("sonic-users-tbody");
-  if (!tbody || !sonicCurrentUser || sonicCurrentUser.role !== "admin") return;
-  const res = await fetch("/api/auth/users", { credentials: "include" });
-  if (!res.ok) return;
-  const users = await res.json();
-  tbody.innerHTML = users.map(u => {
-    const enc = encodeURIComponent(u.username);
-    const isSelf = sonicCurrentUser.username === u.username;
-    return `<tr>
-      <td>${u.username}</td>
-      <td>${u.role === "admin" ? "Admin" : "Read Only"}</td>
-      <td style="display:flex;gap:6px;">
-        <button type="button" class="sonic-btn-sm" onclick="sonicResetPassword('${enc}')">Reset Password</button>
-        <button type="button" class="sonic-btn-danger" ${isSelf ? "disabled" : ""} style="${isSelf ? "opacity:0.45;cursor:not-allowed;" : ""}" onclick="sonicDeleteUser('${enc}')">Remove</button>
-      </td>
-    </tr>`;
-  }).join("");
-}
-
-async function sonicCreateUser(ev) {
-  ev.preventDefault();
-  sonicSetUsersMsg("");
-  const username = document.getElementById("sonic-new-user").value.trim();
-  const password = document.getElementById("sonic-new-pass").value;
-  const role = document.getElementById("sonic-new-role").value;
-  const res = await fetch("/api/auth/users", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ username, password, role }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    sonicSetUsersMsg(data.detail || "Could not add user", true);
-    return;
-  }
-  document.getElementById("sonic-new-user").value = "";
-  document.getElementById("sonic-new-pass").value = "";
-  sonicSetUsersMsg(`Added ${data.username} (${data.role})`);
-  await sonicLoadUsers();
-}
-
-async function sonicResetPassword(encUsername) {
-  const username = decodeURIComponent(encUsername);
-  const password = window.prompt(`New password for ${username} (min 6 chars):`);
-  if (!password) return;
-  const res = await fetch(`/api/auth/users/${encUsername}/reset-password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ password }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    sonicSetUsersMsg(data.detail || "Reset failed", true);
-    return;
-  }
-  sonicSetUsersMsg(`Reset password for ${username}`);
-}
-
-async function sonicDeleteUser(encUsername) {
-  const username = decodeURIComponent(encUsername);
-  if (!window.confirm(`Remove user "${username}"?`)) return;
-  const res = await fetch(`/api/auth/users/${encUsername}`, {
-    method: "DELETE",
-    credentials: "include",
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    sonicSetUsersMsg(data.detail || "Remove failed", true);
-    return;
-  }
-  sonicSetUsersMsg(`Removed user ${username}`);
-  await sonicLoadUsers();
-}
-
-window.addEventListener("DOMContentLoaded", () => {
-  sonicCheckAuth();
-});
-/* === AUTH JS END === */
-
-async function loadSwitchSystemMetrics(switchId) {
-  const cpuEl = document.getElementById("cpu-usage-badge");
-  const memEl = document.getElementById("mem-usage-badge");
-  if (!cpuEl || !memEl) return;
-  if (!switchId) {
-    cpuEl.textContent = "CPU: —";
-    memEl.textContent = "Memory: —";
-    return;
-  }
-  try {
-    const res = await fetch(`/api/switches/${encodeURIComponent(switchId)}/system`);
-    if (!res.ok) return;
-    const d = await res.json();
-    cpuEl.textContent = (d.cpu_pct !== null && d.cpu_pct !== undefined)
-      ? `CPU: ${Number(d.cpu_pct).toFixed(1)}%`
-      : "CPU: N/A";
-    if (d.mem_pct !== null && d.mem_pct !== undefined) {
-      const detail = (d.mem_used_mb != null && d.mem_total_mb != null)
-        ? ` (${Number(d.mem_used_mb).toFixed(0)} / ${Number(d.mem_total_mb).toFixed(0)} MB)`
-        : "";
-      memEl.textContent = `Memory: ${Number(d.mem_pct).toFixed(1)}%${detail}`;
-    } else {
-      memEl.textContent = "Memory: N/A";
-    }
-  } catch (_) {}
-}
-
 </script>
 
 <script>
@@ -2251,11 +2142,7 @@ async function refreshCurrentRoleForSsh() {
 function clearManualSshInputs() {
   const u = document.getElementById("ssh-manual-user");
   const p = document.getElementById("ssh-manual-pass");
-  const k = document.getElementById("ssh-manual-key");
-  const pp = document.getElementById("ssh-manual-passphrase");
   if (p) p.value = "";
-  if (k) k.value = "";
-  if (pp) pp.value = "";
   if (u && !u.value) u.value = "";
 }
 
