@@ -532,8 +532,6 @@ def _fmt_num(raw_val: str) -> str:
 
 def parse_optical_dom(raw_text: str) -> dict[str, dict[str, str]]:
     """Parse transceiver EEPROM and MonitorData DOM values per interface."""
-    import re
-
     metrics_by_if: dict[str, dict[str, str]] = {}
     current_if: str | None = None
     section: str | None = None
@@ -1528,7 +1526,6 @@ def get_parsed_optical_dom(request: Request, switch_id: str,
             return default
 
     def _extract_eeprom_bounds(texts: list[str]) -> dict[str, dict[str, tuple[float | None, float | None]]]:
-        import re as _re
         key_map = {
             "templowwarning": ("temp_c", "lo"),
             "temphighwarning": ("temp_c", "hi"),
@@ -1545,7 +1542,7 @@ def get_parsed_optical_dom(request: Request, switch_id: str,
                 st = raw_ln.strip()
                 if not st:
                     continue
-                m_if = _re.match(r"^(Ethernet\d+(?:/\d+)*|PortChannel\d+)(?::.*)?$", st)
+                m_if = re.match(r"^(Ethernet\d+(?:/\d+)*|PortChannel\d+)(?::.*)?$", st)
                 if m_if:
                     cur_if = m_if.group(1)
                     in_thresh = False
@@ -1560,11 +1557,11 @@ def get_parsed_optical_dom(request: Request, switch_id: str,
                     continue
                 if in_thresh and ":" in st:
                     k_part, v_part = st.split(":", 1)
-                    k_norm = _re.sub(r"[^a-z0-9]", "", k_part.strip().lower())
+                    k_norm = re.sub(r"[^a-z0-9]", "", k_part.strip().lower())
                     target = key_map.get(k_norm)
                     if not target:
                         continue
-                    num_m = _re.search(r"(-?\d+(?:\.\d+)?)", v_part)
+                    num_m = re.search(r"(-?\d+(?:\.\d+)?)", v_part)
                     if not num_m:
                         continue
                     fval = float(num_m.group(1))
@@ -1830,48 +1827,3 @@ async def ws_ssh_terminal(websocket: WebSocket, switch_id: str) -> None:
             except Exception:
                 pass
 
-from datetime import datetime, timezone
-from typing import Any, Optional
-
-_TIMESTAMP_FORMATS = (
-    "%Y-%m-%dT%H:%M:%SZ",
-    "%Y-%m-%dT%H-%M-%SZ",
-    "%Y-%m-%dT%H:%M:%S.%fZ",
-    "%Y-%m-%d %H:%M:%S",
-)
-
-
-def utc_now_iso(dt: Optional[datetime] = None) -> str:
-    target = dt if dt is not None else datetime.now(timezone.utc)
-    if target.tzinfo is None:
-        target = target.replace(tzinfo=timezone.utc)
-    else:
-        target = target.astimezone(timezone.utc)
-    return target.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def parse_utc_datetime(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        dt = value
-    else:
-        text = str(value).strip()
-        if not text:
-            return None
-        dt = None
-        for fmt in _TIMESTAMP_FORMATS:
-            try:
-                dt = datetime.strptime(text, fmt)
-                break
-            except ValueError:
-                continue
-        if dt is None:
-            try:
-                dt = datetime.fromisoformat(text)
-            except ValueError:
-                return None
-
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
