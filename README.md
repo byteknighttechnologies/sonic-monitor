@@ -34,19 +34,20 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 ## Project Structure
 
     sonic-monitor/
-    ├── app/
-    │   ├── __init__.py          # Python package marker
-    │   ├── main.py              # FastAPI app, telemetry/snapshot/config routes, SQLite & RBAC auth
-    │   └── static/
-    │       └── index.html       # Dashboard UI, telemetry graphs, user modal & role controls
-    ├── data/                    # SQLite database storage (state.db, ignored in Git)
-    ├── docs/                    # Dashboard and feature screenshots
-    ├── Dockerfile               # Application container definition
-    ├── docker-compose.yml       # Service and port configuration (7374)
-    ├── requirements.txt         # Python dependencies
-    ├── .env.example             # Environment variable template
-    └── .gitignore               # Ignored secrets, DB files, backups & build artifacts
-
+├── app/
+│   ├── __init__.py          # Python package marker
+│   ├── main.py              # FastAPI app, telemetry/snapshot/config routes, SQLite & RBAC auth
+│   └── static/
+│       └── index.html       # Dashboard UI, telemetry graphs, user modal & role controls
+├── data/                    # SQLite database storage (state.db, ignored in Git)
+├── docs/                    # Dashboard and feature screenshots
+├── Dockerfile               # Application container definition
+├── docker-compose.yml       # Service and port configuration (7374)
+├── LICENSE                  # MIT License
+├── requirements.txt         # Python dependencies
+├── SECURITY.md              # Vulnerability reporting and supported versions policy
+├── .env.example             # Environment variable template (SW1_* and SONIC_*)
+└── .gitignore               # Ignored secrets, DB files, backups & build artifacts
 ## Setup
 
 1. Copy `.env.example` to `.env` and adjust variables as needed: `cp .env.example .env`
