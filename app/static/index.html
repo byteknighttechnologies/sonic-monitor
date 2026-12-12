@@ -1154,7 +1154,7 @@ function selectSw(id) {
 async function doPoll(id) {
   selectedSwitch = id;
   try {
-    await api(`/api/switches/${id}/poll`, { method: "POST" });
+    await api(`/api/switches/${encodeURIComponent(id)}/poll`, { method: "POST" });
     switchTab("health");
     await loadSwitches();
     await loadHealth();
@@ -1165,7 +1165,7 @@ async function doPoll(id) {
 async function doSnap(id) {
   selectedSwitch = id;
   try {
-    await api(`/api/switches/${id}/snapshot`, { method: "POST" });
+    await api(`/api/switches/${encodeURIComponent(id)}/snapshot`, { method: "POST" });
     switchTab("snapshots");
     await loadSwitches();
     await loadSnapshots();
@@ -1282,16 +1282,19 @@ try {
   localStorage.setItem(OPTICS_STORAGE_KEY, JSON.stringify(all));
 } catch (_) {}
 }
-const savedOpticsInit = loadSavedOpticsCache();
-Object.keys(savedOpticsInit).forEach((id) => {
-if (savedOpticsInit[id] && savedOpticsInit[id].interfaces) {
-  opticsBySwitch[id] = savedOpticsInit[id].interfaces;
-  opticsStatusBySwitch[id] = {
-    isError: false,
-    message: `Cached (${formatFriendlyUtc(savedOpticsInit[id].savedAt) || "last session"}) — click Refresh Optics for live data`,
-  };
+if (!window._opticsLocalCacheHydrated) {
+  window._opticsLocalCacheHydrated = true;
+  const savedOpticsInit = loadSavedOpticsCache();
+  Object.keys(savedOpticsInit).forEach((id) => {
+    if (savedOpticsInit[id] && savedOpticsInit[id].interfaces && !opticsBySwitch[id]) {
+      opticsBySwitch[id] = savedOpticsInit[id].interfaces;
+      opticsStatusBySwitch[id] = {
+        isError: false,
+        message: `Cached (${formatFriendlyUtc(savedOpticsInit[id].savedAt) || "last session"}) — click Refresh Optics for live data`,
+      };
+    }
+  });
 }
-});
 
   if (!opticsBySwitch[swId] || Object.keys(opticsBySwitch[swId]).length === 0) {
 if (!window._opticsDbFetchInFlight) window._opticsDbFetchInFlight = {};
