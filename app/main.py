@@ -970,6 +970,12 @@ def _require_admin(request: Request) -> dict[str, str]:
         raise HTTPException(status_code=403, detail="Admin role required")
     return user
 
+def _require_session(request: Request) -> dict[str, str]:
+    user = _get_session_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return user
+
 @app.get("/api/auth/me")
 def api_auth_me(request: Request) -> dict[str, Any]:
     user = _get_session_user(request)
@@ -1073,6 +1079,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 def serialize_switch(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
+        "display_name": row["display_name"],
         "host": row["host"],
         "ssh_user": row["ssh_user"],
         "ssh_port": row["ssh_port"],
@@ -1868,9 +1875,3 @@ def parse_utc_datetime(value: Any) -> Optional[datetime]:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
-
-def _require_session(request: Request) -> dict[str, str]:
-    user = _get_session_user(request)
-    if not user:
-        raise HTTPException(status_code=401, detail="Authentication required")
-    return user
