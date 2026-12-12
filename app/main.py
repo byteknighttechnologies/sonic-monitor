@@ -476,6 +476,7 @@ def run_snmp_poll(conn: sqlite3.Connection, sw: sqlite3.Row) -> int:
         ))
 
     settings = get_settings(conn)
+    cpu_pct, mem_pct, mem_used_mb, mem_total_mb = collect_host_cpu_mem(sw)
 
     conn.execute("BEGIN IMMEDIATE;")
     try:
@@ -507,7 +508,6 @@ def run_snmp_poll(conn: sqlite3.Connection, sw: sqlite3.Row) -> int:
             """,
             sample_rows,
         )
-        cpu_pct, mem_pct, mem_used_mb, mem_total_mb = collect_host_cpu_mem(sw)
         conn.execute(
             """
             UPDATE switches
@@ -799,6 +799,8 @@ async def _background_loop() -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
+    with contextlib.closing(open_db()) as conn:
+        _ensure_auth_users(conn)
     task = asyncio.create_task(_background_loop())
     try:
         yield
@@ -961,7 +963,6 @@ def _get_session_user(request: Request) -> dict[str, str] | None:
     if not user:
         return None
     with contextlib.closing(open_db()) as conn:
-        _ensure_auth_users(conn)
         row = conn.execute(
             "SELECT username, role FROM users WHERE username = ?",
             (user["username"],),
@@ -1340,7 +1341,10 @@ def get_samples(request: Request, switch_id: str,
         else:
             rows = conn.execute(
                 """
-                SELECT sampled_at, if_index, if_name, oper_status,
+                SELECT sampled_at,
+                       NULL AS if_index,
+                       NULL AS if_name,
+                       NULL AS oper_status,
                        SUM(in_octets) AS in_octets,
                        SUM(out_octets) AS out_octets,
                        SUM(in_errors) AS in_errors,
