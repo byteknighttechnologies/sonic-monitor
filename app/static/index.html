@@ -582,6 +582,7 @@
               <label for="chart-if-select" style="margin:0;white-space:nowrap;">Interface:</label>
               <label for="chart-range-select" style="margin:0;white-space:nowrap;">History:</label>
               <select id="chart-range-select" style="width:130px;margin:0;" onchange="loadSamples()">
+                <option value="1h">Last 1h</option>
                 <option value="24h" selected>Last 24h</option>
                 <option value="7d">Last 7 days</option>
                 <option value="14d">Last 14 days</option>
@@ -959,7 +960,13 @@ function toggleSnmpFields() {
 
 async function api(path, opts) {
   const res = await fetch(path, opts);
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    if (typeof sonicCurrentUser !== "undefined") sonicCurrentUser = null;
+    const overlay = document.getElementById("sonic-login-overlay");
+    if (overlay) overlay.style.display = "flex";
+    throw new Error(data.detail || "Session expired or unauthenticated");
+  }
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
@@ -1424,7 +1431,7 @@ async function loadSamples() {
   if (!selectedSwitch) return;
   const ifIdx = document.getElementById("chart-if-select").value;
   const rangeVal = document.getElementById("chart-range-select")?.value || "24h";
-  const lim = rangeVal === "14d" ? 1500 : (rangeVal === "7d" ? 800 : 200);
+  const lim = rangeVal === "14d" ? 1500 : (rangeVal === "7d" ? 800 : (rangeVal === "1h" ? 120 : 200));
   const q = `/api/switches/${selectedSwitch}/samples?range=${encodeURIComponent(rangeVal)}&limit=${lim}${ifIdx ? `&if_index=${encodeURIComponent(ifIdx)}` : ""}`;
   const samples = await api(q);
   const styles = getComputedStyle(document.documentElement);

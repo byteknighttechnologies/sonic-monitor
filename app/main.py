@@ -920,15 +920,22 @@ def _ensure_auth_users(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    admin_pass = os.environ.get("SONIC_ADMIN_PASS")
+    readonly_pass = os.environ.get("SONIC_READONLY_PASS")
+    if not admin_pass:
+        print("[auth-warn] SONIC_ADMIN_PASS not set; using default password for seeded admin user", flush=True)
+    if not readonly_pass:
+        print("[auth-warn] SONIC_READONLY_PASS not set; using default password for seeded readonly user", flush=True)
+
     default_accounts = [
         (
             os.environ.get("SONIC_ADMIN_USER", "admin"),
-            os.environ.get("SONIC_ADMIN_PASS", "admin123"),
+            admin_pass or "admin123",
             "admin",
         ),
         (
             os.environ.get("SONIC_READONLY_USER", "readonly"),
-            os.environ.get("SONIC_READONLY_PASS", "readonly123"),
+            readonly_pass or "readonly123",
             "readonly",
         ),
     ]
@@ -981,10 +988,12 @@ def api_auth_login(payload: dict[str, Any], response: Response) -> dict[str, Any
     if not row or not _verify_pw(password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid username or password")
     token = _issue_session_cookie(row["username"], row["role"])
+    cookie_secure = os.environ.get("COOKIE_SECURE", "").strip().lower() in ("1", "true", "yes", "on")
     response.set_cookie(
         key=_AUTH_COOKIE,
         value=token,
         httponly=True,
+        secure=cookie_secure,
         samesite="lax",
         max_age=_SESSION_TTL,
         path="/",
@@ -1094,7 +1103,8 @@ def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 @app.get("/api/settings")
-def read_settings() -> dict[str, Any]:
+def read_settings(request: Request) -> dict[str, Any]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         return get_settings(conn)
 
@@ -1135,7 +1145,8 @@ def update_settings(request: Request, payload: SettingsIn) -> dict[str, Any]:
         return current
 
 @app.get("/api/switches")
-def list_switches() -> list[dict[str, Any]]:
+def list_switches(request: Request) -> list[dict[str, Any]]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         rows = conn.execute("SELECT * FROM switches ORDER BY id ASC").fetchall()
         return [serialize_switch(r) for r in rows]
@@ -1261,7 +1272,8 @@ def trigger_snapshot(request: Request, switch_id: str) -> dict[str, Any]:
             raise HTTPException(status_code=502, detail=str(exc))
 
 @app.get("/api/switches/{switch_id}/system")
-def get_switch_system(switch_id: str) -> dict[str, Any]:
+def get_switch_system(request: Request, switch_id: str) -> dict[str, Any]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         row = conn.execute(
             "SELECT id, cpu_pct, mem_pct, mem_used_mb, mem_total_mb, last_snmp_ok_at FROM switches WHERE id = ?",
@@ -1272,7 +1284,8 @@ def get_switch_system(switch_id: str) -> dict[str, Any]:
         return dict(row)
 
 @app.get("/api/switches/{switch_id}/health")
-def get_health(switch_id: str) -> list[dict[str, Any]]:
+def get_health(request: Request, switch_id: str) -> list[dict[str, Any]]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         rows = conn.execute(
             "SELECT * FROM interface_health WHERE switch_id = ? ORDER BY if_index ASC",
@@ -1291,12 +1304,11 @@ def _samples_hours(range_str: str | None) -> int:
     return 24
 
 @app.get("/api/switches/{switch_id}/samples")
-def get_samples(
-    switch_id: str,
+def get_samples(request: Request, switch_id: str,
     if_index: int | None = Query(None),
     range: str = Query("24h"),
-    limit: int = Query(120, ge=5, le=2000),
-) -> list[dict[str, Any]]:
+    limit: int = Query(120, ge=5, le=2000),) -> list[dict[str, Any]]:
+    _require_session(request)
     from datetime import datetime, timezone, timedelta
     _hrs = _samples_hours(range)
     _cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=_hrs)).strftime("%Y-%m-%dT%H-%M-%SZ")
@@ -1329,7 +1341,8 @@ def get_samples(
         return [dict(r) for r in reversed(rows)]
 
 @app.get("/api/switches/{switch_id}/snapshots")
-def get_snapshots(switch_id: str) -> list[dict[str, Any]]:
+def get_snapshots(request: Request, switch_id: str) -> list[dict[str, Any]]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         rows = conn.execute(
             """
@@ -1347,7 +1360,8 @@ def get_snapshots(switch_id: str) -> list[dict[str, Any]]:
         return out
 
 @app.get("/api/snapshots/{snapshot_id}")
-def get_snapshot_content(snapshot_id: int) -> dict[str, Any]:
+def get_snapshot_content(request: Request, snapshot_id: int) -> dict[str, Any]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         row = conn.execute(
             "SELECT id, switch_id, captured_at, file_path, sha256_hash FROM config_snapshots WHERE id = ?",
@@ -1399,7 +1413,8 @@ def _save_optics_cache(switch_id: str, command: str | None, interfaces: dict[str
     return ts
 
 @app.get("/api/switches/{switch_id}/optics/cached")
-def get_cached_optical_dom(switch_id: str) -> dict[str, Any]:
+def get_cached_optical_dom(request: Request, switch_id: str) -> dict[str, Any]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         sw = conn.execute("SELECT * FROM switches WHERE id = ?", (switch_id,)).fetchone()
         if not sw:
@@ -1432,10 +1447,9 @@ def get_cached_optical_dom(switch_id: str) -> dict[str, Any]:
     }
 
 @app.get("/api/switches/{switch_id}/optics/parsed")
-def get_parsed_optical_dom(
-    switch_id: str,
-    interface: str | None = Query(None),
-) -> dict[str, Any]:
+def get_parsed_optical_dom(request: Request, switch_id: str,
+    interface: str | None = Query(None),) -> dict[str, Any]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         sw = conn.execute("SELECT * FROM switches WHERE id = ?", (switch_id,)).fetchone()
         if not sw:
@@ -1608,11 +1622,10 @@ def get_parsed_optical_dom(
     }
 
 @app.get("/api/switches/{switch_id}/logs")
-def get_log_tail(
-    switch_id: str,
+def get_log_tail(request: Request, switch_id: str,
     lines: int = Query(100, ge=1, le=500),
-    process: str | None = Query(None),
-) -> dict[str, Any]:
+    process: str | None = Query(None),) -> dict[str, Any]:
+    _require_session(request)
     with contextlib.closing(open_db()) as conn:
         sw = conn.execute("SELECT * FROM switches WHERE id = ?", (switch_id,)).fetchone()
         if not sw:
@@ -1809,3 +1822,55 @@ async def ws_ssh_terminal(websocket: WebSocket, switch_id: str) -> None:
                 os.close(master_fd)
             except Exception:
                 pass
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+_TIMESTAMP_FORMATS = (
+    "%Y-%m-%dT%H:%M:%SZ",
+    "%Y-%m-%dT%H-%M-%SZ",
+    "%Y-%m-%dT%H:%M:%S.%fZ",
+    "%Y-%m-%d %H:%M:%S",
+)
+
+
+def utc_now_iso(dt: Optional[datetime] = None) -> str:
+    target = dt if dt is not None else datetime.now(timezone.utc)
+    if target.tzinfo is None:
+        target = target.replace(tzinfo=timezone.utc)
+    else:
+        target = target.astimezone(timezone.utc)
+    return target.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_utc_datetime(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        text = str(value).strip()
+        if not text:
+            return None
+        dt = None
+        for fmt in _TIMESTAMP_FORMATS:
+            try:
+                dt = datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        if dt is None:
+            try:
+                dt = datetime.fromisoformat(text)
+            except ValueError:
+                return None
+
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+def _require_session(request: Request) -> dict[str, str]:
+    user = _get_session_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return user
