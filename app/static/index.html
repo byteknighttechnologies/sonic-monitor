@@ -317,7 +317,28 @@
       height: 72vh;
       max-height: 72vh;
     }
+
+  button.tab-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    background: #e2e8f0;
+    color: #64748b;
+  }
+  #ssh-term-box {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 6px;
+    min-height: 360px;
+    padding: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13px;
+    overflow: auto;
+  }
+
 </style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
 </head>
 <body>
 <!-- === AUTH UI START === -->
@@ -522,12 +543,13 @@
       <div class="tab-bar" role="tablist" aria-label="Switch Workspace Views">
         <button id="tab-btn-health" type="button" role="tab" class="tab-btn active" onclick="switchTab('health')">Health &amp; Graphs</button>
         <button id="tab-btn-snapshots" type="button" role="tab" class="tab-btn" onclick="switchTab('snapshots')">Snapshots &amp; Diffs</button>
-        <button id="tab-btn-logs" type="button" role="tab" class="tab-btn" onclick="switchTab('logs')">Log Tail</button></div>
+        <button id="tab-btn-logs" type="button" role="tab" class="tab-btn" onclick="switchTab('logs')">Log Tail</button>
+        <button id="tab-btn-ssh" type="button" role="tab" class="tab-btn" onclick="switchTab('ssh')" title="Admin only">SSH Terminal</button></div>
 
       <div id="tab-panel-health">
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Telemetry Graphs</h2>
+            <h2 style="margin:0;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">Telemetry Graphs <span class="switch-target-badge" style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:13px;font-weight:600;line-height:1.2;vertical-align:middle;"></span></h2>
             <div style="display:flex;align-items:center;gap:8px;width:auto;">
               <label for="chart-if-select" style="margin:0;white-space:nowrap;">Interface:</label>
               <label for="chart-range-select" style="margin:0;white-space:nowrap;">History:</label>
@@ -565,7 +587,7 @@
       <div id="tab-panel-snapshots" class="hidden">
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Config Snapshots &amp; Diffs </h2>
+            <h2 style="margin:0;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">Config Snapshots &amp; Diffs <span class="switch-target-badge" style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:13px;font-weight:600;line-height:1.2;vertical-align:middle;"></span></h2>
             <div>
               <button id="expand-diffs-btn" type="button" class="secondary" onclick="toggleExpandDiffs()">Expand Diffs</button>
               <button id="toggle-diffs-btn" type="button" class="secondary" onclick="toggleDiffsVisibility()">Show Diffs</button>
@@ -608,7 +630,7 @@
       <div id="tab-panel-logs" class="hidden">
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">On-Demand Log Tail (<code>show logging --lines</code>)</h2>
+            <h2 style="margin:0;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">On-Demand Log Tail (<code>show logging --lines</code>) <span class="switch-target-badge" style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:13px;font-weight:600;line-height:1.2;vertical-align:middle;"></span></h2>
             <div>
               <button id="expand-logs-btn" type="button" class="secondary" onclick="toggleExpandDiffs()">Expand View</button>
               <button type="button" class="secondary" onclick="closeLogView()">Close Log</button></div></div>
@@ -617,6 +639,25 @@
             <input id="log-proc" placeholder="Optional process filter" />
             <button class="secondary" onclick="loadLogs()">Fetch Tail</button></div>
           <pre id="log-out" class="diff-box">No log tail loaded yet.</pre></div></div>
+
+      
+      <div id="tab-panel-ssh" class="hidden">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">SSH Terminal <span class="switch-target-badge" style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:13px;font-weight:600;line-height:1.2;vertical-align:middle;"></span></h2>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button id="ssh-disconnect-btn" type="button" class="secondary" onclick="disconnectSshTerminal()" disabled>Disconnect</button>
+            </div>
+          </div>
+          <div id="ssh-admin-notice" class="status-note" style="margin-bottom:10px;">Enter per-session credentials (never saved and never using stored switch defaults).</div>
+          <form id="ssh-login-form" onsubmit="connectSshTerminal(event)" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+            <input id="ssh-manual-user" type="text" placeholder="SSH Username" autocomplete="off" required style="width:160px;height:32px;box-sizing:border-box;" />
+            <input id="ssh-manual-pass" type="password" placeholder="SSH Password" autocomplete="off" required style="width:180px;height:32px;box-sizing:border-box;" />
+            <button id="ssh-connect-btn" type="submit" style="width:auto;margin:0;height:32px;display:inline-flex;align-items:center;">Connect</button>
+          </form>
+          <div id="ssh-term-box"></div>
+        </div>
+      </div>
 
       <div id="tab-panel-switch-config" class="hidden">
         <div class="card" style="max-width:560px;">
@@ -732,7 +773,7 @@ let currentSettings = {
   retention_days: 7
 };
 
-const TAB_KEYS = ["health", "snapshots", "logs", "switch-config", "global-settings"];
+const TAB_KEYS = ["health", "snapshots", "logs", "ssh", "switch-config", "global-settings"];
 
 function openGlobalDrawer() {
   switchTab("global-settings");
@@ -763,6 +804,7 @@ function renderGlobalBadges() {
 }
 
 function switchTab(tabName) {
+  if (tabName === "ssh" && currentUserRole !== "admin") return;
   activeTab = TAB_KEYS.includes(tabName) ? tabName : "health";
   localStorage.setItem("sonic_monitor_active_tab", activeTab);
   for (const k of TAB_KEYS) {
@@ -775,6 +817,10 @@ function switchTab(tabName) {
       loadSamples();
     } else if (activeTab === "snapshots") {
       loadSnapshots();
+    } else if (activeTab === "ssh") {
+      const lbl = document.getElementById("ssh-target-label");
+      if (lbl) lbl.textContent = `(${selectedSwitch})`;
+      ensureXterm();
     }
   }
 }
@@ -951,38 +997,105 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
   }
 });
 
+const expandedSwitchIds = new Set(
+  JSON.parse(localStorage.getItem("sonic_monitor_expanded_switches") || "[]")
+);
+
+function toggleSwitchCard(ev, id) {
+  if (ev) ev.stopPropagation();
+  if (expandedSwitchIds.has(id)) {
+    expandedSwitchIds.delete(id);
+  } else {
+    expandedSwitchIds.add(id);
+  }
+  localStorage.setItem(
+    "sonic_monitor_expanded_switches",
+    JSON.stringify(Array.from(expandedSwitchIds))
+  );
+  loadSwitches();
+}
+
+async function renameSwitch(ev, id, currentLabel) {
+  if (ev) ev.stopPropagation();
+  const nextName = window.prompt("Enter new switch name (leave blank to reset to ID):", currentLabel || id);
+  if (nextName === null) return;
+  try {
+    await api(`/api/switches/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: nextName.trim() })
+    });
+    await loadSwitches();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 async function loadSwitches() {
   const list = await api("/api/switches");
   const el = document.getElementById("sw-list");
   if (!list.length) {
     selectedSwitch = null;
+    localStorage.removeItem("sonic_monitor_selected_switch");
     el.innerHTML = "<p>No switches configured. Open the Switch Config tab to add one.</p>";
     return;
+  }
+  const savedSw = localStorage.getItem("sonic_monitor_selected_switch");
+  if (!selectedSwitch && savedSw && list.some(s => s.id === savedSw)) {
+    selectedSwitch = savedSw;
   }
   if (!selectedSwitch || !list.some(s => s.id === selectedSwitch)) {
     selectedSwitch = list[0].id;
   }
+  localStorage.setItem("sonic_monitor_selected_switch", selectedSwitch);
   const pollActive = Boolean(currentSettings.polling_enabled);
   const snapActive = Boolean(currentSettings.auto_snapshot_enabled);
 
-  el.innerHTML = list.map(s => {
-    const swEnabled = Boolean(s.enabled);
+  el.innerHTML = list.map(sw => {
+    const swEnabled = Boolean(sw.enabled);
     const hasPoll = swEnabled && pollActive;
     const hasSnap = swEnabled && snapActive;
-    const isSelected = selectedSwitch === s.id;
+    const isSelected = selectedSwitch === sw.id;
+    const isExpanded = expandedSwitchIds.has(sw.id);
+    const isAdmin = Boolean(typeof sonicCurrentUser !== "undefined" && sonicCurrentUser && sonicCurrentUser.role === "admin");
+    const label = sw.display_name || sw.id;
+    const safeLabel = String(label).replace(/'/g, "&#39;");
     return `
-      <div class="sw-item ${isSelected ? "selected" : ""}" onclick="selectSw('${s.id}')">
-        <strong>${s.id}</strong> (${s.host}) — SNMPv${s.snmp_version}
-        <div class="sw-badges">
-          <span class="badge ${hasPoll ? "on" : ""}">Auto Poll: ${hasPoll ? "ON" : "OFF"}</span>
-          <span class="badge ${hasSnap ? "on" : ""}">Auto Snapshots: ${hasSnap ? "ON" : "OFF"}</span></div>
-        ${s.last_error ? `<div class="err">${s.last_error}</div>` : ""}
-        <div style="margin-top:8px;" onclick="event.stopPropagation()">
-          <button class="secondary" onclick="doPoll('${s.id}')">Poll SNMP</button>
-          <button class="secondary" onclick="doSnap('${s.id}')">Snapshot + Diff</button>
-          <button class="danger" onclick="removeSwitch('${s.id}')">Remove</button></div></div>
+      <div class="sw-item ${isSelected ? "active" : ""}" onclick="selectSw('${sw.id}')">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${label}</strong>
+          <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;" onclick="event.stopPropagation()">
+            ${isAdmin ? `<button type="button" class="secondary" style="padding:2px 6px;font-size:12px;" onclick="renameSwitch(event, '${sw.id}', '${safeLabel}')">Rename</button>` : ""}
+            <button type="button" class="secondary" style="padding:2px 7px;font-size:13px;font-weight:700;" title="${isExpanded ? "Collapse" : "Expand"}" onclick="toggleSwitchCard(event, '${sw.id}')">${isExpanded ? "-" : "+"}</button>
+          </div>
+        </div>
+        <div class="${isExpanded ? "" : "hidden"}" style="margin-top:8px;">
+          <div class="meta">${sw.host} — SNMPv${sw.snmp_version}</div>
+          <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="pill ${hasPoll ? "on" : "off"}">Auto Poll: ${hasPoll ? "ON" : "OFF"}</span>
+            <span class="pill ${hasSnap ? "on" : "off"}">Auto Snapshots: ${hasSnap ? "ON" : "OFF"}</span>
+          </div>
+          ${isAdmin ? `<div style="margin-top:8px;" onclick="event.stopPropagation()">
+            <button class="secondary" onclick="doPoll('${sw.id}')">Poll SNMP</button>
+            <button class="secondary" onclick="doSnap('${sw.id}')">Snapshot + Diff</button>
+            <button class="danger" onclick="removeSwitch('${sw.id}')">Remove</button>
+          </div>` : ""}
+        </div>
+      </div>
     `;
   }).join("");
+  if (selectedSwitch) {
+    const activeSw = list.find(item => item.id === selectedSwitch);
+    const activeLabel = (activeSw && (activeSw.display_name || activeSw.id)) || selectedSwitch;
+    document.querySelectorAll(".switch-target-badge").forEach(el => { el.textContent = activeLabel; });
+    const lbl = document.getElementById("ssh-target-label");
+    if (lbl) lbl.textContent = activeLabel;
+    const telLbl = document.getElementById("telemetry-target-label");
+    if (telLbl) telLbl.textContent = `(${(activeSw && (activeSw.display_name || activeSw.id)) || selectedSwitch})`;
+    if (typeof loadHealth === "function") loadHealth();
+    if (typeof loadSamples === "function") loadSamples();
+    if (typeof loadSnapshots === "function") loadSnapshots();
+  }
 }
 
 async function removeSwitch(id) {
@@ -1012,6 +1125,7 @@ async function removeSwitch(id) {
 
 function selectSw(id) {
   selectedSwitch = id;
+  if (id) localStorage.setItem("sonic_monitor_selected_switch", id);
   document.getElementById("chart-if-select").value = "";
   closeSnapshotJson();
   loadSwitches();
@@ -1665,6 +1779,7 @@ function sonicMountHeaderControls() {
 function sonicApplyPermissions() {
   sonicMountHeaderControls();
   const isAdmin = !!(sonicCurrentUser && sonicCurrentUser.role === "admin");
+  if (typeof loadSwitches === "function") loadSwitches();
   const pill = document.getElementById("sonic-user-pill");
   const usersBtn = document.getElementById("sonic-users-btn");
   const logoutBtn = document.getElementById("sonic-logout-btn");
@@ -1703,6 +1818,7 @@ async function sonicCheckAuth() {
       sonicCurrentUser = data.user;
       if (overlay) overlay.style.display = "none";
       sonicApplyPermissions();
+      if (typeof loadSettings === "function") { try { await loadSettings(); } catch (_) {} } else if (typeof loadSwitches === "function") { try { await loadSwitches(); } catch (_) {} }
       return;
     }
   } catch (_) {}
@@ -1734,9 +1850,13 @@ async function sonicLoginSubmit(ev) {
   document.getElementById("sonic-login-pass").value = "";
   document.getElementById("sonic-login-overlay").style.display = "none";
   sonicApplyPermissions();
+  if (typeof loadSettings === "function") { try { await loadSettings(); } catch (_) {} } else if (typeof loadSwitches === "function") { try { await loadSwitches(); } catch (_) {} }
+  if (typeof refreshCurrentRoleForSsh === "function") await refreshCurrentRoleForSsh();
 }
 
 async function sonicLogout() {
+  if (typeof disconnectSshTerminal === "function") disconnectSshTerminal();
+  if (typeof applySshRoleState === "function") applySshRoleState(null);
   await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
   sonicCurrentUser = null;
   window.location.reload();
@@ -1923,100 +2043,7 @@ async function loadSwitchSystemMetrics(switchId) {
 /* === AUTH JS START === */
 let sonicCurrentUser = null;
 
-function sonicMountHeaderControls() {
-      if (document.getElementById("sonic-header-auth")) return;
-      const rightSlot = document.getElementById("topbar-auth-right");
-      const h1 = document.querySelector("h1");
-      const target = rightSlot || document.querySelector(".topbar-controls") || (h1 ? h1.parentElement : document.body);
-      const wrap = document.createElement("span");
-      wrap.id = "sonic-header-auth";
-      wrap.setAttribute("style", "display:inline-flex;align-items:center;gap:6px;margin:0;flex-wrap:nowrap;flex-shrink:0;width:auto;max-width:none;line-height:1;");
-      wrap.innerHTML = `
-        <span id="sonic-user-pill" class="sonic-role-pill" style="display:none;white-space:nowrap;width:auto;max-width:none;min-width:max-content;border-radius:6px;height:32px;box-sizing:border-box;align-items:center;padding:0 10px;background:#e2e8f0;color:#0f172a;font-size:12px;font-weight:600;line-height:1;flex-shrink:0;"></span>
-        <button id="sonic-users-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;margin:0;height:32px;align-items:center;" onclick="sonicOpenUsersModal()">Users</button>
-        <button id="sonic-logout-btn" type="button" class="sonic-hdr-btn" style="display:none;white-space:nowrap;width:auto;flex-shrink:0;margin:0;height:32px;align-items:center;" onclick="sonicLogout()">Logout</button>
-      `;
-      target.appendChild(wrap);
-    }
-function sonicApplyPermissions() {
-  sonicMountHeaderControls();
-  const isAdmin = !!(sonicCurrentUser && sonicCurrentUser.role === "admin");
-  const pill = document.getElementById("sonic-user-pill");
-  const usersBtn = document.getElementById("sonic-users-btn");
-  const logoutBtn = document.getElementById("sonic-logout-btn");
 
-  if (pill) {
-    pill.style.display = sonicCurrentUser ? "inline-flex" : "none";
-    pill.textContent = sonicCurrentUser ? sonicCurrentUser.username : "";
-  }
-  if (usersBtn) {
-    usersBtn.style.display = isAdmin ? "inline-block" : "none";
-  }
-  if (logoutBtn) {
-    logoutBtn.style.display = sonicCurrentUser ? "inline-block" : "none";
-  }
-
-  document.querySelectorAll("button, input[type='submit']").forEach(btn => {
-    if (btn.classList.contains("sonic-hdr-btn") || btn.classList.contains("sonic-btn-primary") || btn.classList.contains("sonic-btn-sm") || btn.classList.contains("sonic-btn-danger") || btn.id === "sonic-login-submit") return;
-    const txt = (btn.textContent || "").trim().toLowerCase();
-    const isWrite = /^(add|create|delete|remove|poll|snapshot|switch config|save)/.test(txt) || /poll snmp|snapshot \+ diff|global settings/.test(txt);
-    if (isWrite) {
-      btn.disabled = !isAdmin;
-      btn.style.opacity = isAdmin ? "" : "0.45";
-      btn.style.cursor = isAdmin ? "" : "not-allowed";
-      btn.title = isAdmin ? "" : "Read-Only role: Admin required";
-    }
-  });
-}
-
-async function sonicCheckAuth() {
-  sonicMountHeaderControls();
-  const overlay = document.getElementById("sonic-login-overlay");
-  try {
-    const res = await fetch("/api/auth/me", { credentials: "include" });
-    const data = await res.json();
-    if (data.authenticated && data.user) {
-      sonicCurrentUser = data.user;
-      if (overlay) overlay.style.display = "none";
-      sonicApplyPermissions();
-      return;
-    }
-  } catch (_) {}
-  sonicCurrentUser = null;
-  if (overlay) overlay.style.display = "flex";
-}
-
-async function sonicLoginSubmit(ev) {
-  ev.preventDefault();
-  const errEl = document.getElementById("sonic-login-err");
-  if (errEl) errEl.style.display = "none";
-  const username = document.getElementById("sonic-login-user").value.trim();
-  const password = document.getElementById("sonic-login-pass").value;
-  const res = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ username, password }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (errEl) {
-      errEl.textContent = data.detail || "Invalid credentials";
-      errEl.style.display = "block";
-    }
-    return;
-  }
-  sonicCurrentUser = data.user;
-  document.getElementById("sonic-login-pass").value = "";
-  document.getElementById("sonic-login-overlay").style.display = "none";
-  sonicApplyPermissions();
-}
-
-async function sonicLogout() {
-  await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-  sonicCurrentUser = null;
-  window.location.reload();
-}
 
 function sonicOpenUsersModal() {
   if (!sonicCurrentUser || sonicCurrentUser.role !== "admin") return;
@@ -2146,6 +2173,204 @@ async function loadSwitchSystemMetrics(switchId) {
   } catch (_) {}
 }
 
+</script>
+
+<script>
+// === MANUAL-CREDENTIAL ADMIN SSH TERMINAL CLIENT ===
+let sshSocket = null;
+let xtermInstance = null;
+let xtermFitAddon = null;
+let currentUserRole = null;
+
+function applySshRoleState(role) {
+  currentUserRole = role || null;
+  const isAdmin = currentUserRole === "admin";
+  const btn = document.getElementById("tab-btn-ssh");
+  const notice = document.getElementById("ssh-admin-notice");
+  const form = document.getElementById("ssh-login-form");
+  if (btn) {
+    btn.disabled = !isAdmin;
+    btn.classList.toggle("locked", !isAdmin);
+    btn.title = isAdmin ? "Interactive SSH Terminal" : "Admin role required";
+  }
+  if (!isAdmin && activeTab === "ssh") {
+    disconnectSshTerminal();
+    switchTab("health");
+  }
+  if (notice) {
+    notice.textContent = isAdmin
+      ? "Enter per-session credentials (never saved and never using stored switch defaults)."
+      : "SSH Terminal is restricted to admin users.";
+  }
+  if (form) {
+    form.querySelectorAll("input, button[type='submit']").forEach((el) => {
+      el.disabled = !isAdmin;
+    });
+  }
+}
+
+async function refreshCurrentRoleForSsh() {
+  try {
+    const r = await fetch("/api/auth/me");
+    if (r.ok) {
+      const data = await r.json();
+      applySshRoleState(data?.user?.role || null);
+    }
+  } catch (_) {}
+}
+
+
+function clearManualSshInputs() {
+  const u = document.getElementById("ssh-manual-user");
+  const p = document.getElementById("ssh-manual-pass");
+  const k = document.getElementById("ssh-manual-key");
+  const pp = document.getElementById("ssh-manual-passphrase");
+  if (p) p.value = "";
+  if (k) k.value = "";
+  if (pp) pp.value = "";
+  if (u && !u.value) u.value = "";
+}
+
+function ensureXterm() {
+  const container = document.getElementById("ssh-term-box");
+  if (!container) return null;
+  if (window.Terminal) {
+    if (!xtermInstance) {
+      xtermInstance = new window.Terminal({ cursorBlink: true, convertEol: true, cols: 120, rows: 34 });
+      if (window.FitAddon && window.FitAddon.FitAddon) {
+        xtermFitAddon = new window.FitAddon.FitAddon();
+        xtermInstance.loadAddon(xtermFitAddon);
+      }
+      xtermInstance.open(container);
+      xtermInstance.onData((data) => {
+        if (sshSocket && sshSocket.readyState === WebSocket.OPEN) {
+          sshSocket.send(data);
+        }
+      });
+      xtermInstance.onResize(({ cols, rows }) => {
+        if (sshSocket && sshSocket.readyState === WebSocket.OPEN) {
+          sshSocket.send(JSON.stringify({ type: "resize", cols, rows }));
+        }
+      });
+    }
+    if (xtermFitAddon) {
+      try { xtermFitAddon.fit(); } catch (_) {}
+    }
+    return xtermInstance;
+  }
+  return null;
+}
+
+function writeTerminalLine(text) {
+  const term = ensureXterm();
+  if (term) {
+    term.writeln(text);
+  } else {
+    const box = document.getElementById("ssh-term-box");
+    if (box) box.textContent += text + "\n";
+  }
+}
+
+function disconnectSshTerminal() {
+  clearManualSshInputs();
+  const sock = sshSocket;
+  sshSocket = null;
+  const discBtn = document.getElementById("ssh-disconnect-btn");
+  if (discBtn) discBtn.disabled = true;
+  if (sock) {
+    sock.onopen = null;
+    sock.onmessage = null;
+    sock.onclose = null;
+    sock.onerror = null;
+    try { sock.close(); } catch (_) {}
+  }
+  if (xtermInstance) {
+    try {
+      xtermInstance.reset();
+      xtermInstance.clear();
+    } catch (_) {}
+  } else {
+    const box = document.getElementById("ssh-term-box");
+    if (box) box.textContent = "";
+  }
+}
+
+function connectSshTerminal(ev) {
+  if (ev) ev.preventDefault();
+  if (currentUserRole !== "admin") {
+    writeTerminalLine("[Access denied: admin role required]");
+    return;
+  }
+  if (!selectedSwitch) {
+    writeTerminalLine("[Select a switch first]");
+    return;
+  }
+  const username = (document.getElementById("ssh-manual-user")?.value || "").trim();
+  const password = document.getElementById("ssh-manual-pass")?.value || "";
+  if (!username || !password) {
+    writeTerminalLine("[Enter SSH username and password]");
+    return;
+  }
+
+  disconnectSshTerminal();
+  const term = ensureXterm();
+  if (term) term.reset();
+
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const wsUrl = `${proto}//${window.location.host}/ws/ssh/${encodeURIComponent(selectedSwitch)}`;
+  const ws = new WebSocket(wsUrl);
+  sshSocket = ws;
+  ws.binaryType = "arraybuffer";
+
+  const discBtn = document.getElementById("ssh-disconnect-btn");
+  if (discBtn) discBtn.disabled = false;
+
+  ws.onopen = () => {
+    if (sshSocket !== ws) return;
+    const cols = term ? term.cols : 120;
+    const rows = term ? term.rows : 34;
+    ws.send(JSON.stringify({
+      type: "auth",
+      username,
+      password,
+      cols,
+      rows,
+    }));
+    clearManualSshInputs();
+  };
+
+  ws.onmessage = (evt) => {
+    if (sshSocket !== ws) return;
+    if (evt.data instanceof ArrayBuffer) {
+      const bytes = new Uint8Array(evt.data);
+      if (xtermInstance) xtermInstance.write(bytes);
+      else writeTerminalLine(new TextDecoder().decode(bytes));
+    } else if (typeof evt.data === "string") {
+      try {
+        const obj = JSON.parse(evt.data);
+        if (obj.type === "error" && xtermInstance) {
+          xtermInstance.writeln(`\r\n[SSH error: ${obj.message}]`);
+        }
+        return;
+      } catch (_) {}
+      if (xtermInstance) xtermInstance.write(evt.data);
+    }
+  };
+
+  ws.onclose = (evt) => {
+    if (sshSocket === ws) sshSocket = null;
+    if (discBtn) discBtn.disabled = true;
+    const reason = evt.reason ? ` (${evt.reason})` : "";
+    if (xtermInstance) {
+      xtermInstance.writeln(`\r\n[Disconnected: code ${evt.code}${reason}]`);
+    }
+  };
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  refreshCurrentRoleForSsh();
+  setInterval(refreshCurrentRoleForSsh, 15000);
+});
 </script>
 </body>
 </html>

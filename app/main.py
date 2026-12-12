@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import pty
 import sqlite3
 import subprocess
 import tempfile
@@ -134,6 +135,7 @@ INSERT OR IGNORE INTO monitor_settings (
 
 CREATE TABLE IF NOT EXISTS switches (
     id TEXT PRIMARY KEY,
+    display_name TEXT,
     host TEXT NOT NULL,
     ssh_user TEXT NOT NULL DEFAULT 'admin',
     ssh_port INTEGER NOT NULL DEFAULT 22,
@@ -240,6 +242,9 @@ def open_db() -> sqlite3.Connection:
         conn.execute("ALTER TABLE monitor_settings ADD COLUMN auto_snapshot_enabled INTEGER NOT NULL DEFAULT 0;")
     if ms_cols and "snapshot_interval_sec" not in ms_cols:
         conn.execute("ALTER TABLE monitor_settings ADD COLUMN snapshot_interval_sec INTEGER NOT NULL DEFAULT 300;")
+    sw_cols = {r[1] for r in conn.execute("PRAGMA table_info(switches)").fetchall()}
+    if sw_cols and "display_name" not in sw_cols:
+        conn.execute("ALTER TABLE switches ADD COLUMN display_name TEXT;")
 
     conn.executescript(SCHEMA_SQL)
     return conn
@@ -762,6 +767,19 @@ async def _run_auto_snapshot_for_switch(switch_id: str) -> None:
     await asyncio.to_thread(_work)
 
 
+async def _run_auto_snmp_for_switch(switch_id: str) -> None:
+    def _work() -> None:
+        with open_db() as poll_conn:
+            sw_row = poll_conn.execute(
+                "SELECT * FROM switches WHERE id = ? AND enabled = 1",
+                (switch_id,),
+            ).fetchone()
+            if sw_row:
+                run_snmp_poll(poll_conn, sw_row)
+
+    await asyncio.to_thread(_work)
+
+
 async def _background_loop() -> None:
     tick_sec = 5
     last_snmp_run = 0.0
@@ -774,28 +792,30 @@ async def _background_loop() -> None:
             with open_db() as conn:
                 cfg = get_settings(conn)
                 prune_expired_data(conn, cfg["retention_days"])
+                switch_ids = [
+                    r["id"]
+                    for r in conn.execute(
+                        "SELECT id FROM switches WHERE enabled = 1 ORDER BY id ASC"
+                    ).fetchall()
+                ]
 
-                switches = conn.execute(
-                    "SELECT * FROM switches WHERE enabled = 1 ORDER BY id ASC"
-                ).fetchall()
+            if cfg["polling_enabled"] and (now_mono - last_snmp_run >= cfg["poll_interval_sec"]):
+                last_snmp_run = now_mono
+                for sw_id in switch_ids:
+                    try:
+                        await _run_auto_snmp_for_switch(sw_id)
+                    except Exception as exc:
+                        print(f"[auto-snmp] failed for {sw_id}: {exc}", flush=True)
 
-                if cfg["polling_enabled"] and (now_mono - last_snmp_run >= cfg["poll_interval_sec"]):
-                    last_snmp_run = now_mono
-                    for sw in switches:
-                        try:
-                            await asyncio.to_thread(run_snmp_poll, conn, sw)
-                        except Exception:
-                            pass
-
-                if cfg["auto_snapshot_enabled"] and (now_mono - last_snap_run >= cfg["snapshot_interval_sec"]):
-                    last_snap_run = now_mono
-                    for sw in switches:
-                        try:
-                            await _run_auto_snapshot_for_switch(sw["id"])
-                        except Exception as exc:
-                            print(f"[auto-snapshot] failed for {sw['id']}: {exc}", flush=True)
-        except Exception:
-            pass
+            if cfg["auto_snapshot_enabled"] and (now_mono - last_snap_run >= cfg["snapshot_interval_sec"]):
+                last_snap_run = now_mono
+                for sw_id in switch_ids:
+                    try:
+                        await _run_auto_snapshot_for_switch(sw_id)
+                    except Exception as exc:
+                        print(f"[auto-snapshot] failed for {sw_id}: {exc}", flush=True)
+        except Exception as exc:
+            print(f"[background-loop] error: {exc}", flush=True)
 
 
 @contextlib.asynccontextmanager
@@ -847,7 +867,7 @@ import json as _json
 import os as _os
 import secrets as _secrets
 import time as _time
-from fastapi import Request, Response
+from fastapi import Request, Response, WebSocket, WebSocketDisconnect
 
 _AUTH_SECRET = _os.environ.get("SONIC_AUTH_SECRET") or _secrets.token_hex(32)
 _AUTH_COOKIE = "sonic_session"
@@ -1155,6 +1175,32 @@ def list_switches() -> list[dict[str, Any]]:
     with open_db() as conn:
         rows = conn.execute("SELECT * FROM switches ORDER BY id ASC").fetchall()
         return [serialize_switch(r) for r in rows]
+
+
+class SwitchNameIn(BaseModel):
+    display_name: str | None = Field(default=None, max_length=120)
+
+
+@app.patch("/api/switches/{switch_id}")
+def update_switch_name(request: Request, switch_id: str, payload: SwitchNameIn) -> dict[str, Any]:
+    _require_admin(request)
+    cleaned = (payload.display_name or "").strip() or None
+    with open_db() as conn:
+        sw = conn.execute("SELECT id FROM switches WHERE id = ?", (switch_id,)).fetchone()
+        if not sw:
+            raise HTTPException(status_code=404, detail="Switch not found")
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            conn.execute(
+                "UPDATE switches SET display_name = ? WHERE id = ?",
+                (cleaned, switch_id),
+            )
+            conn.execute("COMMIT;")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+        row = conn.execute("SELECT * FROM switches WHERE id = ?", (switch_id,)).fetchone()
+        return serialize_switch(row)
 
 
 @app.delete("/api/switches/{switch_id}")
@@ -1707,3 +1753,217 @@ def get_log_tail(
             return {"switch_id": switch_id, "lines": lines, "process": process, "output": output}
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc))
+
+
+# === MANUAL-CREDENTIAL ADMIN SSH TERMINAL WEBSOCKET ===
+SSH_IDLE_TIMEOUT_SEC = 900
+
+
+@app.websocket("/ws/ssh/{switch_id}")
+async def ws_ssh_terminal(websocket: WebSocket, switch_id: str) -> None:
+    token = websocket.cookies.get(_AUTH_COOKIE)
+    session_user = _read_session_cookie(token)
+    if not session_user:
+        await websocket.close(code=4401, reason="Authentication required")
+        return
+    if session_user.get("role") != "admin":
+        await websocket.close(code=4403, reason="Admin role required")
+        return
+
+    with open_db() as conn:
+        sw = conn.execute("SELECT id, host, ssh_port FROM switches WHERE id = ?", (switch_id,)).fetchone()
+    if not sw:
+        await websocket.close(code=4404, reason="Switch not found")
+        return
+
+    await websocket.accept()
+    key_path: str | None = None
+    askpass_path: str | None = None
+    proc: asyncio.subprocess.Process | None = None
+    master_fd: int | None = None
+    slave_fd: int | None = None
+
+    try:
+        raw_auth = await asyncio.wait_for(websocket.receive_json(), timeout=60)
+        if not isinstance(raw_auth, dict) or raw_auth.get("type") != "auth":
+            await websocket.send_json({"type": "error", "message": "Expected initial auth payload."})
+            await websocket.close(code=4400)
+            return
+
+        ssh_user = str(raw_auth.get("username") or "").strip()
+        ssh_pass = str(raw_auth.get("password") or "")
+        private_key = str(raw_auth.get("private_key") or "").strip()
+        passphrase = str(raw_auth.get("passphrase") or "")
+        cols = max(20, min(300, int(raw_auth.get("cols") or 120)))
+        rows = max(5, min(120, int(raw_auth.get("rows") or 36)))
+
+        if not ssh_user or (not ssh_pass and not private_key):
+            await websocket.send_json({"type": "error", "message": "Manual username and password or private key are required."})
+            await websocket.close(code=4400)
+            return
+
+        master_fd, slave_fd = pty.openpty()
+        os.set_blocking(master_fd, False)
+
+        env = os.environ.copy()
+        env["TERM"] = "xterm-256color"
+        env["COLUMNS"] = str(cols)
+        env["LINES"] = str(rows)
+
+        ssh_cmd = [
+            "ssh",
+            "-tt",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "NumberOfPasswordPrompts=1",
+            "-p", str(int(sw["ssh_port"] or 22)),
+        ]
+
+        if private_key:
+            with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as kf:
+                os.chmod(kf.name, 0o600)
+                kf.write(private_key + ("\n" if not private_key.endswith("\n") else ""))
+                key_path = kf.name
+            ssh_cmd.extend(["-i", key_path, "-o", "IdentitiesOnly=yes"])
+            if passphrase:
+                with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as ap:
+                    os.chmod(ap.name, 0o700)
+                    ap.write("#!/bin/sh\necho \"$SSH_ASKPASS_PHRASE\"\n")
+                    askpass_path = ap.name
+                env["SSH_ASKPASS"] = askpass_path
+                env["SSH_ASKPASS_REQUIRE"] = "force"
+                env["SSH_ASKPASS_PHRASE"] = passphrase
+                env["DISPLAY"] = ":0"
+            elif not ssh_pass:
+                ssh_cmd.extend(["-o", "BatchMode=yes"])
+
+        if ssh_pass:
+            ssh_cmd.extend(["-o", "PreferredAuthentications=password", "-o", "PubkeyAuthentication=no"])
+            env["SSHPASS"] = ssh_pass
+            cmd = ["sshpass", "-e", *ssh_cmd, f"{ssh_user}@{sw['host']}"]
+        else:
+            cmd = [*ssh_cmd, f"{ssh_user}@{sw['host']}"]
+
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            env=env,
+            start_new_session=True,
+        )
+        os.close(slave_fd)
+        slave_fd = None
+
+        loop = asyncio.get_running_loop()
+        out_queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+        def _on_pty_readable() -> None:
+            try:
+                data = os.read(master_fd, 4096)
+                if data:
+                    out_queue.put_nowait(data)
+                else:
+                    out_queue.put_nowait(None)
+            except BlockingIOError:
+                pass
+            except OSError:
+                out_queue.put_nowait(None)
+
+        loop.add_reader(master_fd, _on_pty_readable)
+
+        async def _pump_output() -> None:
+            while True:
+                chunk = await out_queue.get()
+                if chunk is None:
+                    break
+                await websocket.send_bytes(chunk)
+
+        async def _pump_input() -> None:
+            while True:
+                try:
+                    msg = await asyncio.wait_for(websocket.receive(), timeout=SSH_IDLE_TIMEOUT_SEC)
+                except asyncio.TimeoutError:
+                    try:
+                        await websocket.send_json({"type": "error", "message": "SSH session timed out after 15 minutes of inactivity."})
+                        await websocket.close(code=4408, reason="Idle timeout")
+                    except Exception:
+                        pass
+                    break
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                if msg.get("bytes") is not None:
+                    os.write(master_fd, msg["bytes"])
+                elif msg.get("text") is not None:
+                    txt = msg["text"]
+                    try:
+                        parsed = json.loads(txt)
+                    except Exception:
+                        parsed = None
+                    if isinstance(parsed, dict) and parsed.get("type") == "resize":
+                        r_cols = max(20, min(300, int(parsed.get("cols") or 120)))
+                        r_rows = max(5, min(120, int(parsed.get("rows") or 36)))
+                        try:
+                            import fcntl, struct, termios
+                            winsize = struct.pack("HHHH", r_rows, r_cols, 0, 0)
+                            fcntl.ioctl(master_fd, termios.TIOCSWINSZ, winsize)
+                        except Exception:
+                            pass
+                    else:
+                        os.write(master_fd, txt.encode("utf-8", errors="replace"))
+
+        out_task = asyncio.create_task(_pump_output())
+        in_task = asyncio.create_task(_pump_input())
+        done, pending = await asyncio.wait(
+            [out_task, in_task, asyncio.create_task(proc.wait())],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for t in pending:
+            t.cancel()
+        try:
+            loop.remove_reader(master_fd)
+        except Exception:
+            pass
+    except asyncio.TimeoutError:
+        try:
+            await websocket.send_json({"type": "error", "message": "Login timed out."})
+            await websocket.close(code=4408)
+        except Exception:
+            pass
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        try:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+            await websocket.close(code=4500)
+        except Exception:
+            pass
+    finally:
+        ssh_pass = ""
+        private_key = ""
+        passphrase = ""
+        if slave_fd is not None:
+            try:
+                os.close(slave_fd)
+            except Exception:
+                pass
+        if proc and proc.returncode is None:
+            try:
+                proc.terminate()
+                await asyncio.wait_for(proc.wait(), timeout=1.5)
+            except Exception:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+        if master_fd is not None:
+            try:
+                os.close(master_fd)
+            except Exception:
+                pass
+        for path_item in (key_path, askpass_path):
+            if path_item:
+                try:
+                    os.remove(path_item)
+                except Exception:
+                    pass
