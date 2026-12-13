@@ -621,6 +621,7 @@
               <button id="expand-diffs-btn" type="button" class="secondary" onclick="toggleExpandDiffs()">Expand Diffs</button>
               <button id="toggle-diffs-btn" type="button" class="secondary" onclick="toggleDiffsVisibility()">Show Diffs</button>
               <button id="compare-diffs-btn" type="button" class="secondary" onclick="openSnapshotCompare()">Compare Diff</button></div></div>
+          <div id="snapshot-last-pull" class="status-note" style="margin-top:0;margin-bottom:10px;"></div>
           <div id="snap-list">Click a switch and run Snapshot + Diff.</div>
           <div id="snap-json-panel" class="hidden" style="margin-top:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1049,10 +1050,12 @@ async function renameSwitch(ev, id, currentLabel) {
 
 async function loadSwitches() {
   const list = await api("/api/switches");
+  switchesById = Object.fromEntries(list.map(s => [s.id, s]));
   const el = document.getElementById("sw-list");
   if (!list.length) {
     selectedSwitch = null;
     localStorage.removeItem("sonic_monitor_selected_switch");
+    renderSnapshotPullStatus([]);
     el.innerHTML = "<p>No switches configured. Open the Switch Config tab to add one.</p>";
     return;
   }
@@ -1105,6 +1108,7 @@ async function loadSwitches() {
     const activeSw = list.find(item => item.id === selectedSwitch);
     const activeLabel = (activeSw && (activeSw.display_name || activeSw.id)) || selectedSwitch;
     document.querySelectorAll(".switch-target-badge").forEach(el => { el.textContent = activeLabel; });
+    renderSnapshotPullStatus();
     const lbl = document.getElementById("ssh-target-label");
     if (lbl) lbl.textContent = activeLabel;
     const telLbl = document.getElementById("telemetry-target-label");
@@ -1123,6 +1127,7 @@ async function removeSwitch(id) {
       selectedSwitch = null;
       document.getElementById("health-table").innerHTML = "Click a switch to view health and poll.";
       document.getElementById("snap-list").innerHTML = "Click a switch and run Snapshot + Diff.";
+      renderSnapshotPullStatus([]);
       document.getElementById("octets-chart").innerHTML = "";
       document.getElementById("errors-chart").innerHTML = "";
       document.getElementById("cpu-chart").innerHTML = "";
@@ -1492,6 +1497,7 @@ async function loadSnapshots() {
   if (!selectedSwitch) return;
   const snaps = await api(`/api/switches/${selectedSwitch}/snapshots`);
   currentSwitchSnapshots = Array.isArray(snaps) ? snaps : [];
+  renderSnapshotPullStatus(currentSwitchSnapshots);
   document.getElementById("snap-list").innerHTML = snaps.map(s => `
     <div style="border-bottom:1px solid var(--border);padding:10px 0;">
       <strong>${escapeHtml(formatSnapshotName(s))}</strong> — <code>${s.sha256_hash.slice(0, 12)}</code> — ${s.changed_from_prev ? "CHANGED" : "BASELINE/UNCHANGED"}
@@ -1571,6 +1577,31 @@ function closeSnapshotJson() {
 }
 
 let currentSwitchSnapshots = [];
+let switchesById = {};
+
+function renderSnapshotPullStatus(snaps = currentSwitchSnapshots) {
+  const el = document.getElementById("snapshot-last-pull");
+  if (!el) return;
+  if (!selectedSwitch) {
+    el.textContent = "";
+    return;
+  }
+  const sw = switchesById[selectedSwitch];
+  const lastPullRaw = sw && sw.last_ssh_ok_at;
+  const lastPullText = lastPullRaw ? formatFriendlyUtc(lastPullRaw) : "Never";
+  const latestSnapRaw = Array.isArray(snaps) && snaps.length ? snaps[0].captured_at : null;
+  const latestSnapText = latestSnapRaw ? formatFriendlyUtc(latestSnapRaw) : null;
+
+  if (!lastPullRaw) {
+    el.textContent = "Last config pull: Never";
+    return;
+  }
+  if (latestSnapText && lastPullText !== latestSnapText) {
+    el.textContent = `Last config pull: ${lastPullText} (no change since ${latestSnapText})`;
+  } else {
+    el.textContent = `Last config pull: ${lastPullText}`;
+  }
+}
 
 function formatSnapshotTime(ts) {
   if (!ts) return "";
