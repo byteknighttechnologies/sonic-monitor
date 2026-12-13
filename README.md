@@ -33,7 +33,8 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 
 ## Project Structure
 
-    sonic-monitor/
+```text
+sonic-monitor/
 ├── app/
 │   ├── __init__.py          # Python package marker
 │   ├── main.py              # FastAPI app, telemetry/snapshot/config routes, SQLite & RBAC auth
@@ -48,6 +49,8 @@ Monitoring and telemetry dashboard for SONiC network switches built with FastAPI
 ├── SECURITY.md              # Vulnerability reporting and supported versions policy
 ├── .env.example             # Environment variable template (SW1_* and SONIC_*)
 └── .gitignore               # Ignored secrets, DB files, backups & build artifacts
+```
+
 ## Setup
 
 1. Copy `.env.example` to `.env` and adjust variables as needed: `cp .env.example .env`
