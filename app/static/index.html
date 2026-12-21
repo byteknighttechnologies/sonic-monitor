@@ -371,6 +371,26 @@
       background: rgba(14, 165, 233, 0.24);
       border-left-color: #38bdf8;
     }
+.snap-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 600;
+  border-radius: 999px;
+  vertical-align: middle;
+  background: #e6f4ea;
+  color: #137333;
+  border: 1px solid #ceead6;
+}
+    [data-theme="dark"] .snap-badge,
+    body.dark .snap-badge {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.45);
+    }
   </style>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
@@ -637,7 +657,7 @@
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <span id="snap-json-meta" class="status-note" style="margin:0;"></span>
                 <button type="button" class="secondary" onclick="copySnapshotJson()">Copy Config</button>
-                <button type="button" class="secondary" onclick="closeSnapshotJson()">Close Config</button>
+                
               </div>
             </div>
             <pre id="snap-json-out" class="diff-box"></pre></div>
@@ -1506,20 +1526,43 @@ async function loadSnapshots() {
   const snaps = await api(`/api/switches/${selectedSwitch}/snapshots`);
   currentSwitchSnapshots = Array.isArray(snaps) ? snaps : [];
   renderSnapshotPullStatus(currentSwitchSnapshots);
-  document.getElementById("snap-list").innerHTML = snaps.map(s => `
-    <div style="border-bottom:1px solid var(--border);padding:10px 0;">
-      <strong>${escapeHtml(formatSnapshotName(s))}</strong> — <code>${s.sha256_hash.slice(0, 12)}</code> — ${s.changed_from_prev ? "CHANGED" : "BASELINE/UNCHANGED"}
-      <button type="button" class="secondary" style="margin-left:8px;" onclick="viewSnapshotJson(${s.id})">View Config</button>
-      ${s.diff ? `<pre class="diff-box ${diffsExpanded ? "expanded" : ""} ${diffsClosed ? "hidden" : ""}">${JSON.stringify(s.diff, null, 2)}</pre>` : ""}</div>
-  `).join("") || "<p>No snapshots yet.</p>";
+  document.getElementById("snap-list").innerHTML = snaps.map((s, idx) => {
+    const meta = getSnapshotLabelMeta(s, idx, snaps.length);
+    const badgeHtml = meta.isCurrent ? `<span class="snap-badge">Current</span>` : "";
+    const titleText = escapeHtml(formatSnapshotName(s, idx, snaps.length));
+    const hashText = escapeHtml(String(s.sha256_hash || "").slice(0, 12));
+    const diffHtml = s.diff
+      ? `<pre class="diff-box ${diffsExpanded ? "expanded" : ""} ${diffsClosed ? "hidden" : ""}">${JSON.stringify(s.diff, null, 2)}</pre>`
+      : "";
+    return `
+      <div style="border-bottom:1px solid var(--border);padding:10px 0;">
+        <strong>${titleText}</strong>${badgeHtml} — <code>${hashText}</code> — ${escapeHtml(meta.statusTag)}
+        <button type="button" class="secondary snap-view-btn" data-snap-id="${s.id}" style="margin-left:8px;" onclick="toggleSnapshotJson(${s.id})">View Config</button>
+        ${diffHtml}
+      </div>`;
+  }).join("") || "<p>No snapshots yet.</p>";
 }
 
+let activeSnapshotJsonId = null;
+function syncSnapshotConfigButtons() {
+  document.querySelectorAll(".snap-view-btn").forEach(btn => {
+    const isOpen = activeSnapshotJsonId !== null && String(btn.dataset.snapId) === String(activeSnapshotJsonId);
+    btn.textContent = isOpen ? "Close Config" : "View Config";
+  });
+}
+function toggleSnapshotJson(snapshotId) {
+  if (activeSnapshotJsonId !== null && String(activeSnapshotJsonId) === String(snapshotId)) {
+    closeSnapshotJson();
+    return;
+  }
+  viewSnapshotJson(snapshotId);
+}
 async function viewSnapshotJson(snapshotId) {
   try {
     const data = await api(`/api/snapshots/${snapshotId}`);
     const meta = currentSwitchSnapshots.find(x => String(x.id) === String(data.id));
     document.getElementById("snap-json-title").textContent = meta
-      ? formatSnapshotName(meta)
+      ? formatSnapshotName(meta, currentSwitchSnapshots.indexOf(meta), currentSwitchSnapshots.length)
       : `Config Snapshot (${formatSnapshotTime(data.captured_at)})`;
     const outEl = document.getElementById("snap-json-out");
     outEl.textContent = data.content;
@@ -1531,7 +1574,9 @@ async function viewSnapshotJson(snapshotId) {
       const kb = (new Blob([String(data.content || "")]).size / 1024).toFixed(1);
       metaEl.textContent = `${linesCount} lines · ${kb} KB`;
     }
+    activeSnapshotJsonId = snapshotId;
     document.getElementById("snap-json-panel").classList.remove("hidden");
+    syncSnapshotConfigButtons();
   } catch (e) {
     alert(e.message);
   }
@@ -1580,8 +1625,10 @@ async function copySnapshotJson() {
 }
 
 function closeSnapshotJson() {
+  activeSnapshotJsonId = null;
   document.getElementById("snap-json-panel").classList.add("hidden");
   document.getElementById("snap-json-out").textContent = "";
+  syncSnapshotConfigButtons();
 }
 
 let currentSwitchSnapshots = [];
@@ -1626,10 +1673,20 @@ function formatSnapshotTime(ts) {
   return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())} ${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())} UTC`;
 }
 
-function formatSnapshotName(snap) {
-  const prettyTime = formatSnapshotTime(snap.captured_at);
-  const kind = snap.changed_from_prev ? "Config Change" : "Baseline Config";
-  return `${kind} (${prettyTime})`;
+function getSnapshotLabelMeta(snap, index = -1, total = 0) {
+  const isCurrent = index === 0;
+  const isInitial = total > 0 ? index === total - 1 : !(snap && snap.changed_from_prev);
+  const hasDiff = Boolean(snap && snap.changed_from_prev);
+  return {
+    isCurrent,
+    isInitial,
+    kind: isInitial ? "Initial" : "Snapshot",
+    statusTag: isInitial ? "Initial" : (hasDiff ? "Changed" : "Unchanged"),
+  };
+}
+
+function formatSnapshotName(snap, index = -1, total = 0) {
+  return formatSnapshotTime(snap && snap.captured_at);
 }
 
 function escapeHtml(str) {
