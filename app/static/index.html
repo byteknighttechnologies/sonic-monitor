@@ -371,25 +371,6 @@
       background: rgba(14, 165, 233, 0.24);
       border-left-color: #38bdf8;
     }
-
-    .snap-badge {
-      display: inline-block;
-      margin-left: 6px;
-      padding: 1px 7px;
-      font-size: 11px;
-      font-weight: 600;
-      border-radius: 999px;
-      vertical-align: middle;
-      background: #e6f4ea;
-      color: #137333;
-      border: 1px solid #ceead6;
-    }
-    [data-theme="dark"] .snap-badge,
-    body.dark .snap-badge {
-      background: rgba(16, 185, 129, 0.18);
-      color: #6ee7b7;
-      border-color: rgba(16, 185, 129, 0.45);
-    }
   </style>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
@@ -1525,9 +1506,9 @@ async function loadSnapshots() {
   const snaps = await api(`/api/switches/${selectedSwitch}/snapshots`);
   currentSwitchSnapshots = Array.isArray(snaps) ? snaps : [];
   renderSnapshotPullStatus(currentSwitchSnapshots);
-  document.getElementById("snap-list").innerHTML = snaps.map((s, idx) => `
+  document.getElementById("snap-list").innerHTML = snaps.map(s => `
     <div style="border-bottom:1px solid var(--border);padding:10px 0;">
-      ${(() => { const __m = getSnapshotLabelMeta(s, idx); const __b = __m.isCurrent ? `<span class="snap-badge">Current</span>` : ""; return `<strong>${escapeHtml(formatSnapshotName(s, idx))}</strong>${__b} — <code>${s.sha256_hash.slice(0, 12)}</code> — ${__m.statusTag}`; })()}
+      <strong>${escapeHtml(formatSnapshotName(s))}</strong> — <code>${s.sha256_hash.slice(0, 12)}</code> — ${s.changed_from_prev ? "CHANGED" : "BASELINE/UNCHANGED"}
       <button type="button" class="secondary" style="margin-left:8px;" onclick="viewSnapshotJson(${s.id})">View Config</button>
       ${s.diff ? `<pre class="diff-box ${diffsExpanded ? "expanded" : ""} ${diffsClosed ? "hidden" : ""}">${JSON.stringify(s.diff, null, 2)}</pre>` : ""}</div>
   `).join("") || "<p>No snapshots yet.</p>";
@@ -1538,7 +1519,7 @@ async function viewSnapshotJson(snapshotId) {
     const data = await api(`/api/snapshots/${snapshotId}`);
     const meta = currentSwitchSnapshots.find(x => String(x.id) === String(data.id));
     document.getElementById("snap-json-title").textContent = meta
-      ? formatSnapshotName(meta, currentSwitchSnapshots.indexOf(meta))
+      ? formatSnapshotName(meta)
       : `Config Snapshot (${formatSnapshotTime(data.captured_at)})`;
     const outEl = document.getElementById("snap-json-out");
     outEl.textContent = data.content;
@@ -1645,18 +1626,10 @@ function formatSnapshotTime(ts) {
   return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())} ${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())} UTC`;
 }
 
-function getSnapshotLabelMeta(snap, index = -1) {
-  const isCurrent = index === 0;
-  const kind = snap && snap.changed_from_prev ? "Config Change" : "Initial Snapshot";
-  const statusTag = snap && snap.changed_from_prev ? "CHANGED" : "INITIAL/UNCHANGED";
-  return { isCurrent, kind, statusTag };
-}
-
-function formatSnapshotName(snap, index = -1) {
+function formatSnapshotName(snap) {
   const prettyTime = formatSnapshotTime(snap.captured_at);
-  const { kind } = getSnapshotLabelMeta(snap, index);
+  const kind = snap.changed_from_prev ? "Config Change" : "Baseline Config";
   return `${kind} (${prettyTime})`;
-} (${prettyTime})`;
 }
 
 function escapeHtml(str) {
@@ -1797,8 +1770,8 @@ async function openSnapshotCompare() {
   }
   const leftSel = document.getElementById("cmp-left-select");
   const rightSel = document.getElementById("cmp-right-select");
-  const optionsHtml = currentSwitchSnapshots.map((s, idx) =>
-    `<option value="${s.id}">${escapeHtml(formatSnapshotName(s, idx))}${idx === 0 ? " [Current]" : ""} · ${escapeHtml(s.sha256_hash.slice(0, 8))}</option>`
+  const optionsHtml = currentSwitchSnapshots.map(s =>
+    `<option value="${s.id}">${escapeHtml(formatSnapshotName(s))} · ${escapeHtml(s.sha256_hash.slice(0, 8))}</option>`
   ).join("");
   leftSel.innerHTML = optionsHtml;
   rightSel.innerHTML = optionsHtml;
@@ -1846,10 +1819,10 @@ async function runSideBySideCompare() {
     ]);
     const leftMeta = currentSwitchSnapshots.find(x => String(x.id) === String(leftData.id));
     document.getElementById("cmp-left-title").textContent =
-      `${leftMeta ? formatSnapshotName(leftMeta, currentSwitchSnapshots.indexOf(leftMeta)) : formatSnapshotTime(leftData.captured_at)} (${leftData.sha256_hash.slice(0, 12)})`;
+      `${leftMeta ? formatSnapshotName(leftMeta) : formatSnapshotTime(leftData.captured_at)} (${leftData.sha256_hash.slice(0, 12)})`;
     const rightMeta = currentSwitchSnapshots.find(x => String(x.id) === String(rightData.id));
     document.getElementById("cmp-right-title").textContent =
-      `${rightMeta ? formatSnapshotName(rightMeta, currentSwitchSnapshots.indexOf(rightMeta)) : formatSnapshotTime(rightData.captured_at)} (${rightData.sha256_hash.slice(0, 12)})`;
+      `${rightMeta ? formatSnapshotName(rightMeta) : formatSnapshotTime(rightData.captured_at)} (${rightData.sha256_hash.slice(0, 12)})`;
 
     const leftLines = String(leftData.content || "").split("\n");
     const rightLines = String(rightData.content || "").split("\n");
