@@ -91,6 +91,11 @@
       margin-bottom: 16px;
       min-width: 0;
     }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
     .sw-item {
       border: 1px solid transparent;
       border-bottom: 1px solid var(--border);
@@ -158,6 +163,9 @@
   }
 }
 @media (max-width: 700px) {
+  body { margin: 12px; }
+  .grid { grid-template-columns: 1fr; gap: 12px; }
+  .card { padding: 12px; }
   .charts-grid {
     grid-template-columns: 1fr;
   }
@@ -244,7 +252,7 @@
       margin-top: 0;
     }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; white-space: nowrap; }
     pre {
       max-width: 100%;
       max-height: 320px;
@@ -1339,7 +1347,7 @@ function renderHealthTable(swId, rowsArg) {
   if (!container) return;
   const optMap = opticsBySwitch[targetId] || {};
 
-  container.innerHTML = `<table>
+  container.innerHTML = `<div class="table-wrap"><table>
     <tr><th>Interface</th><th>Admin</th><th>Oper</th><th>Speed (Mbps)</th><th>In Octets</th><th>Out Octets</th><th>In/Out Err</th><th>Optic</th><th>DOM</th><th>Temp (°C)</th><th>TX (dBm)</th><th>RX (dBm)</th><th>Health</th></tr>
     ${rows.map(r => {
       const dom = optMap[r.if_name] || {};
@@ -1363,7 +1371,7 @@ function renderHealthTable(swId, rowsArg) {
       const inOctetsText = formatOctets(r.in_octets);
       const outOctetsText = formatOctets(r.out_octets);
       return `<tr${rowStyle}><td>${escapeHtml(r.if_name ?? "")}</td><td>${escapeHtml(r.admin_status ?? "")}</td><td>${escapeHtml(r.oper_status ?? "")}</td><td>${escapeHtml(r.speed_mbps ?? "")}</td><td title="${escapeHtml(r.in_octets ?? "")}">${escapeHtml(inOctetsText)}</td><td title="${escapeHtml(r.out_octets ?? "")}">${escapeHtml(outOctetsText)}</td><td>${r.in_errors ?? 0}/${r.out_errors ?? 0}</td><td>${escapeHtml(dom.optic ?? "—")}</td><td>${escapeHtml(dom.dom_supported ?? "—")}</td><td>${escapeHtml(dom.temp_c ?? "—")}</td><td>${escapeHtml(dom.tx_pwr_dbm ?? "—")}</td><td>${escapeHtml(dom.rx_pwr_dbm ?? "—")}</td><td>${escapeHtml(healthText)}</td></tr>`;
-    }).join("")}</table>`;
+    }).join("")}</table></div>`;
 }
 
 function parseSampleTime(ts) {
@@ -1635,102 +1643,120 @@ function escapeHtml(str) {
 function alignLinesSideBySide(aLines, bLines) {
   const m = aLines.length;
   const n = bLines.length;
-  if (m * n > 2500000) {
-    const maxLen = Math.max(m, n);
-    const leftRows = [];
-    const rightRows = [];
-    for (let i = 0; i < maxLen; i++) {
-      const aVal = i < m ? aLines[i] : null;
-      const bVal = i < n ? bLines[i] : null;
-      if (aVal !== null && bVal !== null) {
-        const cls = aVal === bVal ? "cmp-same" : "cmp-mod";
-        leftRows.push({ ln: i + 1, text: aVal, cls });
-        rightRows.push({ ln: i + 1, text: bVal, cls });
-      } else if (aVal !== null) {
-        leftRows.push({ ln: i + 1, text: aVal, cls: "cmp-del" });
-        rightRows.push({ ln: "", text: "", cls: "cmp-empty" });
-      } else {
-        leftRows.push({ ln: "", text: "", cls: "cmp-empty" });
-        rightRows.push({ ln: i + 1, text: bVal, cls: "cmp-add" });
-      }
-    }
-    return { leftRows, rightRows, changedCount: maxLen };
-  }
-
-  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      if (aLines[i] === bLines[j]) {
-        dp[i][j] = dp[i + 1][j + 1] + 1;
-      } else {
-        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
-      }
-    }
-  }
-
-  const ops = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (aLines[i] === bLines[j]) {
-      ops.push({ type: "same", a: aLines[i], aLn: i + 1, b: bLines[j], bLn: j + 1 });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ type: "del", a: aLines[i], aLn: i + 1 });
-      i++;
-    } else {
-      ops.push({ type: "add", b: bLines[j], bLn: j + 1 });
-      j++;
-    }
-  }
-  while (i < m) {
-    ops.push({ type: "del", a: aLines[i], aLn: i + 1 });
-    i++;
-  }
-  while (j < n) {
-    ops.push({ type: "add", b: bLines[j], bLn: j + 1 });
-    j++;
-  }
-
   const leftRows = [];
   const rightRows = [];
   let changedCount = 0;
-  let idx = 0;
-  while (idx < ops.length) {
-    if (ops[idx].type === "same") {
-      leftRows.push({ ln: ops[idx].aLn, text: ops[idx].a, cls: "cmp-same" });
-      rightRows.push({ ln: ops[idx].bLn, text: ops[idx].b, cls: "cmp-same" });
-      idx++;
-    } else {
-      const dels = [];
-      const adds = [];
-      while (idx < ops.length && (ops[idx].type === "del" || ops[idx].type === "add")) {
-        if (ops[idx].type === "del") dels.push(ops[idx]);
-        else adds.push(ops[idx]);
-        idx++;
-      }
-      const pairCount = Math.max(dels.length, adds.length);
-      changedCount += pairCount;
-      for (let k = 0; k < pairCount; k++) {
-        const d = dels[k];
-        const a = adds[k];
-        if (d && a) {
-          leftRows.push({ ln: d.aLn, text: d.a, cls: "cmp-mod" });
-          rightRows.push({ ln: a.bLn, text: a.b, cls: "cmp-mod" });
-        } else if (d) {
-          leftRows.push({ ln: d.aLn, text: d.a, cls: "cmp-del" });
-          rightRows.push({ ln: "", text: "", cls: "cmp-empty" });
-        } else {
-          leftRows.push({ ln: "", text: "", cls: "cmp-empty" });
-          rightRows.push({ ln: a.bLn, text: a.b, cls: "cmp-add" });
-        }
-      }
+
+  const keyOf = (line) => {
+    const t = line.trim();
+    const match = t.match(/^"([^"]+)"\s*:\s*\{\s*$/);
+    return match ? match[1] : null;
+  };
+
+  // Collect object keys in B for monotonic block resync.
+  const bKeyPos = new Map();
+  for (let j = 0; j < n; j++) {
+    const k = keyOf(bLines[j]);
+    if (!k) continue;
+    if (!bKeyPos.has(k)) bKeyPos.set(k, []);
+    bKeyPos.get(k).push(j);
+  }
+
+  const anchors = [];
+  let minB = 0;
+  for (let i = 0; i < m; i++) {
+    const k = keyOf(aLines[i]);
+    if (!k) continue;
+    const positions = bKeyPos.get(k);
+    if (!positions) continue;
+    const j = positions.find(pos => pos >= minB && pos - minB < 400);
+    if (j !== undefined) {
+      anchors.push([i, j]);
+      minB = j + 1;
     }
   }
+  anchors.push([m, n]);
+
+  let aCur = 0;
+  let bCur = 0;
+
+  const emitGap = (aEnd, bEnd) => {
+    const aLen = aEnd - aCur;
+    const bLen = bEnd - bCur;
+    if (aLen === 0 && bLen === 0) return;
+
+    if (aLen * bLen <= 40000 && aLen > 0 && bLen > 0) {
+      const dp = Array.from({ length: aLen + 1 }, () => new Uint16Array(bLen + 1));
+      for (let i = aLen - 1; i >= 0; i--) {
+        for (let j = bLen - 1; j >= 0; j--) {
+          dp[i][j] = aLines[aCur + i] === bLines[bCur + j]
+            ? dp[i + 1][j + 1] + 1
+            : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+      const ops = [];
+      let i = 0, j = 0;
+      while (i < aLen && j < bLen) {
+        if (aLines[aCur + i] === bLines[bCur + j]) {
+          ops.push({ type: "same", a: aLines[aCur + i], aLn: aCur + i + 1, b: bLines[bCur + j], bLn: bCur + j + 1 });
+          i++; j++;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+          ops.push({ type: "del", a: aLines[aCur + i], aLn: aCur + i + 1 });
+          i++;
+        } else {
+          ops.push({ type: "add", b: bLines[bCur + j], bLn: bCur + j + 1 });
+          j++;
+        }
+      }
+      while (i < aLen) { ops.push({ type: "del", a: aLines[aCur + i], aLn: aCur + i + 1 }); i++; }
+      while (j < bLen) { ops.push({ type: "add", b: bLines[bCur + j], bLn: bCur + j + 1 }); j++; }
+
+      for (const op of ops) {
+        if (op.type === "same") {
+          leftRows.push({ ln: op.aLn, text: op.a, cls: "cmp-same" });
+          rightRows.push({ ln: op.bLn, text: op.b, cls: "cmp-same" });
+        } else if (op.type === "del") {
+          changedCount++;
+          leftRows.push({ ln: op.aLn, text: op.a, cls: "cmp-del" });
+          rightRows.push({ ln: "", text: "", cls: "cmp-empty" });
+        } else {
+          changedCount++;
+          leftRows.push({ ln: "", text: "", cls: "cmp-empty" });
+          rightRows.push({ ln: op.bLn, text: op.b, cls: "cmp-add" });
+        }
+      }
+    } else {
+      for (let i = 0; i < aLen; i++) {
+        changedCount++;
+        leftRows.push({ ln: aCur + i + 1, text: aLines[aCur + i], cls: "cmp-del" });
+        rightRows.push({ ln: "", text: "", cls: "cmp-empty" });
+      }
+      for (let j = 0; j < bLen; j++) {
+        changedCount++;
+        leftRows.push({ ln: "", text: "", cls: "cmp-empty" });
+        rightRows.push({ ln: bCur + j + 1, text: bLines[bCur + j], cls: "cmp-add" });
+      }
+    }
+
+    aCur = aEnd;
+    bCur = bEnd;
+  };
+
+  for (const [aAnchor, bAnchor] of anchors) {
+    if (aAnchor < aCur || bAnchor < bCur) continue;
+    emitGap(aAnchor, bAnchor);
+    if (aAnchor < m && bAnchor < n) {
+      const same = aLines[aAnchor] === bLines[bAnchor];
+      if (!same) changedCount++;
+      leftRows.push({ ln: aAnchor + 1, text: aLines[aAnchor], cls: same ? "cmp-same" : "cmp-mod" });
+      rightRows.push({ ln: bAnchor + 1, text: bLines[bAnchor], cls: same ? "cmp-same" : "cmp-mod" });
+      aCur = aAnchor + 1;
+      bCur = bAnchor + 1;
+    }
+  }
+
   return { leftRows, rightRows, changedCount };
 }
-
 function renderComparePane(rows) {
   return rows.map(r =>
     `<div class="cmp-line ${r.cls}"><span class="cmp-ln">${r.ln}</span><span>${escapeHtml(r.text)}</span></div>`
@@ -1756,6 +1782,24 @@ async function openSnapshotCompare() {
   document.getElementById("snap-compare-panel").classList.remove("hidden");
   await runSideBySideCompare();
 }
+
+(function initCompareScrollSync() {
+  const leftPane = document.getElementById("cmp-left-pane");
+  const rightPane = document.getElementById("cmp-right-pane");
+  if (!leftPane || !rightPane) return;
+  let syncingPane = null;
+  const sync = (source, target) => {
+    if (syncingPane === source) return;
+    syncingPane = target;
+    target.scrollTop = source.scrollTop;
+    target.scrollLeft = source.scrollLeft;
+    requestAnimationFrame(() => {
+      if (syncingPane === target) syncingPane = null;
+    });
+  };
+  leftPane.addEventListener("scroll", () => sync(leftPane, rightPane), { passive: true });
+  rightPane.addEventListener("scroll", () => sync(rightPane, leftPane), { passive: true });
+})();
 
 function closeSnapshotCompare() {
   document.getElementById("snap-compare-panel").classList.add("hidden");
